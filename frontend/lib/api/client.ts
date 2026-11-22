@@ -1,5 +1,6 @@
 import Router from 'next/router';
 import { NO_REDIRECT_ENDPOINTS } from '@/lib/constants/routes';
+import { throwApiError } from './apiErrors';
 
 const CSRF_HEADER_NAME = 'X-Requested-With';
 
@@ -37,4 +38,25 @@ export const apiFetch = async (
     }
 
     return res;
+};
+
+type ApiRequestOptions = RequestInit & {
+    // The function will return null instead of throwing an error for the given HTTP status codes.
+    nullStatuses?: number[];
+}
+
+// Generic API request function that handles errors and returns the response data as JSON. 
+// It also allows specifying HTTP status codes for which the function should return null instead of throwing an error.
+export const apiRequest = async <T>(
+    url: string,
+    fallbackErrorMessage: string,
+    { nullStatuses, ...init }: ApiRequestOptions = {}
+): Promise<T> => {
+    const res = await apiFetch(url, init);
+    
+    if (nullStatuses?.includes(res.status)) return null as T;
+    if (!res.ok) return await throwApiError(res, fallbackErrorMessage);
+    if (res.status === 204) return undefined as T;
+
+    return await res.json();
 };
