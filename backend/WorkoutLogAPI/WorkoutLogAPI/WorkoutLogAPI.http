@@ -102,6 +102,32 @@ X-Requested-With: XMLHttpRequest
     "showOneRepMax": false
 }
 
+### Get the logged-in user's exercise settings
+GET {{Base_Url}}/api/users/me/settings/exercises
+Accept: application/json
+Authorization: Bearer {{Access_Token}}
+
+### Get a single exercise setting by exercise id
+GET {{Base_Url}}/api/users/me/settings/exercises/{{Exercise_Id}}
+Accept: application/json
+Authorization: Bearer {{Access_Token}}
+
+### Create or update a single exercise setting for the logged-in user
+PUT {{Base_Url}}/api/users/me/settings/exercises/{{Exercise_Id}}
+Content-Type: application/json
+Authorization: Bearer {{Access_Token}}
+X-Requested-With: XMLHttpRequest
+
+{
+    "weightUnit": "kg",
+    "effortType": "rpe"
+}
+
+### Delete a single exercise setting for the logged-in user
+DELETE {{Base_Url}}/api/users/me/settings/exercises/{{Exercise_Id}}
+Authorization: Bearer {{Access_Token}}
+X-Requested-With: XMLHttpRequest
+
 ### Get all exercises available to the user
 GET {{Base_Url}}/api/exercises
 Accept: application/json
