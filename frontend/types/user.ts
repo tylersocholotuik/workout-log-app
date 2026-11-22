@@ -23,3 +23,12 @@ export interface PatchUser {
     lastName?: string;
     displayName?: string | null;
 }
+
+export interface ExerciseSettings {
+    exerciseId: number;
+    exerciseName: string;
+    weightUnit: WeightUnit | null;
+    distanceUnit: DistanceUnit | null;
+    effortType: EffortRatingType | null;
+    showOneRepMax: boolean | null;
+}
