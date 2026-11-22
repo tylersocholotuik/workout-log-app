@@ -3,6 +3,7 @@ using WorkoutLogAPI.Enums;
 using WorkoutLogAPI.Models;
 using WorkoutLogAPI.DTOs.Workouts;
 using WorkoutLogAPI.Exceptions;
+using WorkoutLogAPI.Validation;
 using Microsoft.EntityFrameworkCore;
 
 namespace WorkoutLogAPI.Services;
@@ -104,7 +105,7 @@ public class WorkoutService
 
         if (errors.Count > 0)
         {
-            throw new WorkoutValidationException(errors);
+            throw new FieldValidationException(errors);
         }
 
         var workout = new Workout
@@ -121,6 +122,7 @@ public class WorkoutService
                     WeightUnit = e.WeightUnit,
                     DistanceUnit = e.DistanceUnit,
                     EffortType = e.EffortType,
+                    ShowOneRepMax = e.ShowOneRepMax,
                     ExerciseId = e.ExerciseId,
                     Sets = e.Sets?.Select(s => new Set
                     {
@@ -167,7 +169,7 @@ public class WorkoutService
 
         if (errors.Count > 0)
         {
-            throw new WorkoutValidationException(errors);
+            throw new FieldValidationException(errors);
         }
 
         // Update the top-level properties of the workout
@@ -175,7 +177,7 @@ public class WorkoutService
         workout.Date = workoutDto.Date;
         workout.Notes = workoutDto.Notes;
 
-        // Add, update, or soft delete exercises and sets based on the provided DTO
+        // AddError, update, or soft delete exercises and sets based on the provided DTO
         SyncExercises(workout, workoutDto.Exercises);
 
         if (workout.FinishedAt == null)
@@ -297,6 +299,7 @@ public class WorkoutService
                 existingExercise.WeightUnit = exerciseDto.WeightUnit;
                 existingExercise.DistanceUnit = exerciseDto.DistanceUnit;
                 existingExercise.EffortType = exerciseDto.EffortType;
+                existingExercise.ShowOneRepMax = exerciseDto.ShowOneRepMax;
 
                 SyncSets(existingExercise, exerciseDto.Sets);
             }
@@ -308,6 +311,7 @@ public class WorkoutService
                     WeightUnit = exerciseDto.WeightUnit,
                     DistanceUnit = exerciseDto.DistanceUnit,
                     EffortType = exerciseDto.EffortType,
+                    ShowOneRepMax = exerciseDto.ShowOneRepMax,
                     ExerciseId = exerciseDto.ExerciseId,
                     Sets = exerciseDto.Sets?
                         .Select(s => new Set
@@ -427,7 +431,7 @@ public class WorkoutService
 
                 if (!exerciseExists)
                 {
-                    AddError(errors, exerciseKey, $"Exercise with ID {exercise.ExerciseId} does not exist.");
+                    errors.AddError(exerciseKey, $"Exercise with ID {exercise.ExerciseId} does not exist.");
                     continue;
                 }
 
@@ -440,31 +444,24 @@ public class WorkoutService
                     .Where(e => e.Id == exercise.ExerciseId)
                     .Select(e => e.Name)
                     .FirstOrDefault();
-
-                if (exercise.WeightUnit == null && exercise.DistanceUnit == null)
-                {
-                    AddError(errors, exerciseKey,
-                        $"Exercise '{exerciseName}' must have either a weight unit or a distance unit specified.");
-                }
-
-                if ((exerciseType == ExerciseType.Reps || exerciseType == ExerciseType.Time) &&
-                    exercise.DistanceUnit != null)
-                {
-                    AddError(errors, exerciseKey,
-                        $"Exercise '{exerciseName}' is of type '{exerciseType}' and should not have a distance unit specified.");
-                }
-
-                if (exerciseType == ExerciseType.Cardio && exercise.WeightUnit != null)
-                {
-                    AddError(errors, exerciseKey,
-                        $"Exercise '{exerciseName}' is of type 'Cardio' and should not have a weight unit specified.");
-                }
                 
-                if (exerciseType == ExerciseType.Distance && (exercise.WeightUnit == null || exercise.DistanceUnit == null))
-                {
-                    AddError(errors, exerciseKey,
-                        $"Exercise '{exerciseName}' is of type 'Distance' and must have both a weight unit and a distance unit specified.");
-                }
+                ExerciseCompatibilityValidator.ValidateRequiredUnits(
+                    errors,
+                    exerciseKey,
+                    exerciseName!,
+                    exerciseType,
+                    exercise.WeightUnit,
+                    exercise.DistanceUnit);
+                
+                ExerciseCompatibilityValidator.ValidateExclusions(
+                    errors,
+                    exerciseKey,
+                    exerciseName!,
+                    exerciseType,
+                    exercise.WeightUnit,
+                    exercise.DistanceUnit,
+                    exercise.EffortType,
+                    exercise.ShowOneRepMax);
 
                 if (exercise.Sets != null && exercise.Sets.Count > 0)
                 {
@@ -480,7 +477,7 @@ public class WorkoutService
                              set.TargetDistanceMin != null || set.DurationSeconds != null ||
                              set.TargetSecondsMax != null || set.TargetSecondsMin != null))
                         {
-                            AddError(errors, setKey,
+                            errors.AddError(setKey,
                                 $"Set {setNumber} of exercise '{exerciseName}' is of type 'Reps' and should not have distance or duration values specified.");
                         }
 
@@ -490,7 +487,7 @@ public class WorkoutService
                              set.TargetDistanceMin != null || set.Reps != null ||
                              set.TargetRepsMax != null || set.TargetRepsMin != null))
                         {
-                            AddError(errors, setKey,
+                            errors.AddError(setKey,
                                 $"Set {setNumber} of exercise '{exerciseName}' is of type 'Time' and should not have distance or reps values specified.");
                         }
 
@@ -499,7 +496,7 @@ public class WorkoutService
                                 set.TargetSecondsMin != null || set.Reps != null || set.TargetRepsMax != null ||
                                 set.TargetRepsMin != null))
                         {
-                            AddError(errors, setKey,
+                            errors.AddError(setKey,
                                 $"Set {setNumber} of exercise '{exerciseName}' is of type 'Distance' and should not have duration or reps values specified.");
                         }
 
@@ -508,19 +505,8 @@ public class WorkoutService
                             (set.Weight != null || set.Reps != null ||
                              set.TargetRepsMax != null || set.TargetRepsMin != null))
                         {
-                            AddError(errors, setKey,
+                            errors.AddError(setKey,
                                 $"Set {setNumber} of exercise '{exerciseName}' is of type 'Cardio' and should not have weight or reps values specified.");
-                        }
-
-                        if ((exerciseType == ExerciseType.Time || exerciseType == ExerciseType.Cardio ||
-                             exerciseType == ExerciseType.Distance) &&
-                            exercise.EffortType == EffortRatingType.Rir &&
-                            (set.EffortRating != null ||
-                             set.TargetEffortMax != null ||
-                             set.TargetEffortMin != null))
-                        {
-                            AddError(errors, setKey,
-                                $"Set {setNumber} of exercise '{exerciseName}' is of type '{exerciseType}' and should not have an RIR effort rating or target effort values specified.");
                         }
                     }
                 }
@@ -528,17 +514,6 @@ public class WorkoutService
         }
 
         return errors;
-    }
-
-    private static void AddError(Dictionary<string, List<string>> errors, string key, string message)
-    {
-        if (!errors.TryGetValue(key, out var messages))
-        {
-            messages = new List<string>();
-            errors[key] = messages;
-        }
-
-        messages.Add(message);
     }
 
     // After autosave was implemented, it no longer makes sense to soft delete exercises and sets when an *unfinished* workout is updated.
