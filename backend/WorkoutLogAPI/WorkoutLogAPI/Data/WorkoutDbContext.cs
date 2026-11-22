@@ -14,6 +14,7 @@ public class WorkoutDbContext : DbContext
     public DbSet<User> Users { get; set; }
     public DbSet<UserSettings> UserSettings { get; set; }
     public DbSet<Exercise> Exercises { get; set; }
+    public DbSet<ExerciseSettings> ExerciseSettings { get; set; }
     public DbSet<Workout> Workouts { get; set; }
     public DbSet<WorkoutExercise> WorkoutExercises { get; set; }
     public DbSet<Set> Sets { get; set; }
@@ -107,6 +108,19 @@ public class WorkoutDbContext : DbContext
                 "\"user_id\" IS NOT NULL OR \"deleted\" = false"
             ));
         });
+        
+        modelBuilder.Entity<ExerciseSettings>(entity =>
+        {
+            entity.HasOne(es => es.Exercise)
+                .WithMany()
+                .HasForeignKey(es => es.ExerciseId)
+                .OnDelete(DeleteBehavior.Cascade);
+            
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(es => es.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<Workout>(entity =>
         {
@@ -129,6 +143,8 @@ public class WorkoutDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
 
             entity.Property(we => we.EffortType).HasDefaultValue(EffortRatingType.Rpe);
+            
+            entity.Property(we => we.ShowOneRepMax).HasDefaultValue(false);
         });
 
         modelBuilder.Entity<Set>(entity =>

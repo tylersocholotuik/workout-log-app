@@ -22,6 +22,9 @@ public class WorkoutExercise : IAuditableEntity
 
     [Column("effort_type")] 
     public EffortRatingType EffortType { get; set; } = EffortRatingType.Rpe;
+    
+    [Column("show_one_rep_max")]
+    public bool ShowOneRepMax { get; set; }
 
     [Column("exercise_id")]
     public int ExerciseId { get; set; }

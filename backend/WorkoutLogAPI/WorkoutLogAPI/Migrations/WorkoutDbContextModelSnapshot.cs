@@ -71,6 +71,47 @@ namespace WorkoutLogAPI.Migrations
                         });
                 });
 
+            modelBuilder.Entity("WorkoutLogAPI.Models.ExerciseSettings", b =>
+                {
+                    b.Property<int>("ExerciseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DistanceUnit")
+                        .HasColumnType("text")
+                        .HasColumnName("distance_unit");
+
+                    b.Property<string>("EffortType")
+                        .HasColumnType("text")
+                        .HasColumnName("effort_type");
+
+                    b.Property<bool?>("ShowOneRepMax")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_one_rep_max");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("WeightUnit")
+                        .HasColumnType("text")
+                        .HasColumnName("weight_unit");
+
+                    b.HasKey("ExerciseId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("exercise_settings");
+                });
+
             modelBuilder.Entity("WorkoutLogAPI.Models.PasswordResetToken", b =>
                 {
                     b.Property<int>("Id")
@@ -419,6 +460,12 @@ namespace WorkoutLogAPI.Migrations
                         .HasColumnType("text")
                         .HasColumnName("notes");
 
+                    b.Property<bool>("ShowOneRepMax")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("show_one_rep_max");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -449,6 +496,23 @@ namespace WorkoutLogAPI.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("WorkoutLogAPI.Models.ExerciseSettings", b =>
+                {
+                    b.HasOne("WorkoutLogAPI.Models.Exercise", "Exercise")
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("WorkoutLogAPI.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Exercise");
                 });
 
             modelBuilder.Entity("WorkoutLogAPI.Models.Set", b =>
