@@ -10,11 +10,13 @@ namespace WorkoutLogAPI.Services;
 public class ExerciseSettingsService
 {
     private readonly WorkoutDbContext _context;
+    private readonly UserSettingsService _userSettingsService;
     private readonly ILogger<ExerciseSettingsService> _logger;
 
-    public ExerciseSettingsService(WorkoutDbContext context, ILogger<ExerciseSettingsService> logger)
+    public ExerciseSettingsService(WorkoutDbContext context, UserSettingsService userSettingsService, ILogger<ExerciseSettingsService> logger)
     {
         _context = context;
+        _userSettingsService = userSettingsService;
         _logger = logger;
     }
 
@@ -89,6 +91,37 @@ public class ExerciseSettingsService
             throw new FieldValidationException(errors);
         }
 
+        UserSettings userSettings;
+
+        try
+        {
+            userSettings = await _userSettingsService.GetUserSettingsByUserIdAsync(userId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving user settings for user ID {UserId}: {Message}", userId, ex.Message);
+            throw;
+        }
+        
+        // Do not override the user's default settings if they are the same as the user's current settings
+        // The ExerciseCard "Save as default for this exercise" button sends all settings, even if they are the same as the user's default settings,
+        // so we need to normalize the request to avoid unnecessary overrides
+        var normalizedRequest = settingsRequest with
+        {
+            WeightUnit = settingsRequest.WeightUnit == userSettings.WeightUnit 
+                ? null 
+                : settingsRequest.WeightUnit,
+            DistanceUnit = settingsRequest.DistanceUnit == userSettings.DistanceUnit
+                ? null
+                : settingsRequest.DistanceUnit,
+            EffortType = settingsRequest.EffortType == userSettings.EffortType
+                ? null
+                : settingsRequest.EffortType,
+            ShowOneRepMax = settingsRequest.ShowOneRepMax == userSettings.ShowOneRepMax
+                ? null
+                : settingsRequest.ShowOneRepMax
+        };
+
         try
         {
             var settings = await _context.ExerciseSettings
@@ -101,20 +134,20 @@ public class ExerciseSettingsService
                 {
                     UserId = userId,
                     ExerciseId = exerciseId,
-                    WeightUnit = settingsRequest.WeightUnit,
-                    DistanceUnit = settingsRequest.DistanceUnit,
-                    EffortType = settingsRequest.EffortType,
-                    ShowOneRepMax = settingsRequest.ShowOneRepMax
+                    WeightUnit = normalizedRequest.WeightUnit,
+                    DistanceUnit = normalizedRequest.DistanceUnit,
+                    EffortType = normalizedRequest.EffortType,
+                    ShowOneRepMax = normalizedRequest.ShowOneRepMax
                 };
 
                 _context.ExerciseSettings.Add(settings);
             }
             else
             {
-                settings.WeightUnit = settingsRequest.WeightUnit;
-                settings.DistanceUnit = settingsRequest.DistanceUnit;
-                settings.EffortType = settingsRequest.EffortType;
-                settings.ShowOneRepMax = settingsRequest.ShowOneRepMax;
+                settings.WeightUnit = normalizedRequest.WeightUnit;
+                settings.DistanceUnit = normalizedRequest.DistanceUnit;
+                settings.EffortType = normalizedRequest.EffortType;
+                settings.ShowOneRepMax = normalizedRequest.ShowOneRepMax;
             }
             
             settings.Exercise = exercise;

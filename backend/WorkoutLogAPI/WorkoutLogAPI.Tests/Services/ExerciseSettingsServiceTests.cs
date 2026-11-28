@@ -14,8 +14,32 @@ public class ExerciseSettingsServiceTests
     private static (WorkoutDbContext context, ExerciseSettingsService service) CreateSut()
     {
         var context = InMemoryDbContextFactory.Create();
-        var service = new ExerciseSettingsService(context, NullLogger<ExerciseSettingsService>.Instance);
+        var userSettingsService = new UserSettingsService(context, NullLogger<UserSettingsService>.Instance);
+        var service = new ExerciseSettingsService(context, userSettingsService, NullLogger<ExerciseSettingsService>.Instance);
         return (context, service);
+    }
+
+    // Seeds the global UserSettings record that UpsertExerciseSettingsAsync compares against to
+    // decide whether a field should be normalized to null (i.e. deferred to the global default).
+    private static UserSettings SeedUserSettings(
+        WorkoutDbContext context,
+        string userId = "user-1",
+        WeightUnit weightUnit = WeightUnit.Lbs,
+        DistanceUnit distanceUnit = DistanceUnit.Meters,
+        EffortRatingType effortType = EffortRatingType.Rpe,
+        bool showOneRepMax = true)
+    {
+        var settings = new UserSettings
+        {
+            UserId = userId,
+            WeightUnit = weightUnit,
+            DistanceUnit = distanceUnit,
+            EffortType = effortType,
+            ShowOneRepMax = showOneRepMax
+        };
+        context.UserSettings.Add(settings);
+        context.SaveChanges();
+        return settings;
     }
 
     private static Exercise SeedExercise(
@@ -106,13 +130,17 @@ public class ExerciseSettingsServiceTests
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
+        SeedUserSettings(context);
 
+        // Values intentionally differ from the seeded global defaults (Lbs/Meters/Rpe/true) so this
+        // test exercises creation mechanics without being entangled with normalization behavior,
+        // which has its own dedicated tests below.
         var result = await service.UpsertExerciseSettingsAsync(
-            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rpe, true));
+            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rir, false));
 
         Assert.Equal(WeightUnit.Kg, result.WeightUnit);
-        Assert.Equal(EffortRatingType.Rpe, result.EffortType);
-        Assert.True(result.ShowOneRepMax);
+        Assert.Equal(EffortRatingType.Rir, result.EffortType);
+        Assert.False(result.ShowOneRepMax);
         Assert.Single(context.ExerciseSettings);
     }
 
@@ -123,9 +151,10 @@ public class ExerciseSettingsServiceTests
         // re-queried, so the Exercise navigation property must be assigned explicitly.
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
+        SeedUserSettings(context);
 
         var result = await service.UpsertExerciseSettingsAsync(
-            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rpe, true));
+            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rir, false));
 
         Assert.NotNull(result.Exercise);
         Assert.Equal(exercise.Name, result.Exercise.Name);
@@ -136,6 +165,7 @@ public class ExerciseSettingsServiceTests
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
+        SeedUserSettings(context);
         context.ExerciseSettings.Add(SampleSettings("user-1", exercise.Id));
         await context.SaveChangesAsync();
 
@@ -153,6 +183,7 @@ public class ExerciseSettingsServiceTests
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
+        SeedUserSettings(context);
         context.ExerciseSettings.Add(SampleSettings("user-1", exercise.Id));
         await context.SaveChangesAsync();
 
@@ -223,11 +254,67 @@ public class ExerciseSettingsServiceTests
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
+        SeedUserSettings(context);
 
         var result = await service.UpsertExerciseSettingsAsync(
             "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rpe, true));
 
         Assert.Equal(WeightUnit.Kg, result.WeightUnit);
+    }
+
+    [Fact]
+    public async Task UpsertExerciseSettingsAsync_WhenFieldsMatchGlobalDefaults_NormalizesThemToNull()
+    {
+        var (context, service) = CreateSut();
+        var exercise = SeedExercise(context);
+        SeedUserSettings(
+            context, weightUnit: WeightUnit.Lbs, effortType: EffortRatingType.Rpe, showOneRepMax: true);
+
+        // Every field in the request matches the user's current global defaults, so none of them
+        // represent a genuine per-exercise override and all should be normalized to null.
+        var result = await service.UpsertExerciseSettingsAsync(
+            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true));
+
+        Assert.Null(result.WeightUnit);
+        Assert.Null(result.EffortType);
+        Assert.Null(result.ShowOneRepMax);
+    }
+
+    [Fact]
+    public async Task UpsertExerciseSettingsAsync_WhenOnlySomeFieldsMatchGlobalDefaults_NormalizesOnlyMatchingFields()
+    {
+        var (context, service) = CreateSut();
+        var exercise = SeedExercise(context);
+        SeedUserSettings(
+            context, weightUnit: WeightUnit.Lbs, effortType: EffortRatingType.Rpe, showOneRepMax: true);
+
+        // WeightUnit genuinely differs from the global default and should be preserved as an
+        // override, while EffortType and ShowOneRepMax match the default and should be nulled.
+        var result = await service.UpsertExerciseSettingsAsync(
+            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rpe, true));
+
+        Assert.Equal(WeightUnit.Kg, result.WeightUnit);
+        Assert.Null(result.EffortType);
+        Assert.Null(result.ShowOneRepMax);
+    }
+
+    [Fact]
+    public async Task UpsertExerciseSettingsAsync_WhenUpdatingExistingSettingsToMatchGlobalDefaults_NormalizesThemToNull()
+    {
+        var (context, service) = CreateSut();
+        var exercise = SeedExercise(context);
+        SeedUserSettings(
+            context, weightUnit: WeightUnit.Lbs, effortType: EffortRatingType.Rpe, showOneRepMax: true);
+        context.ExerciseSettings.Add(SampleSettings("user-1", exercise.Id));
+        await context.SaveChangesAsync();
+
+        // The user is reverting a previously-set override back to the global default.
+        var result = await service.UpsertExerciseSettingsAsync(
+            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true));
+
+        Assert.Null(result.WeightUnit);
+        Assert.Null(result.EffortType);
+        Assert.Null(result.ShowOneRepMax);
     }
 
     [Fact]

@@ -263,13 +263,36 @@ public class UserControllerTests(PostgresContainerFixture postgres) : Integratio
         var settings = await response.Content.ReadFromJsonAsync<ExerciseSettingsResponse>(JsonOptions);
         Assert.Equal(exerciseId, settings!.ExerciseId);
         Assert.Equal(WeightUnit.Kg, settings.WeightUnit);
-        Assert.True(settings.ShowOneRepMax);
+        // Rpe/true match the newly-registered user's global defaults, so they are normalized to
+        // null (deferred to the global default) rather than stored as an explicit override.
+        Assert.Null(settings.EffortType);
+        Assert.Null(settings.ShowOneRepMax);
 
         // The change must be persisted, not just reflected in the response.
         var getResponse = await Client.GetWithCookieAsync(
             $"/api/users/me/settings/exercises/{exerciseId}", authCookie);
         var persisted = await getResponse.Content.ReadFromJsonAsync<ExerciseSettingsResponse>(JsonOptions);
         Assert.Equal(WeightUnit.Kg, persisted!.WeightUnit);
+    }
+
+    [Fact]
+    public async Task AddOrUpdateMyExerciseSettings_WhenOverrideMatchesGlobalDefaults_StoresNullOverride()
+    {
+        var (_, authCookie) = await RegisterUserAsync();
+        var exerciseId = await GetSeededRepsExerciseIdAsync(authCookie);
+
+        // A newly-registered user's global defaults are Lbs/Rpe/true; submitting those exact
+        // values for an exercise override should not "freeze" the exercise at today's defaults.
+        var response = await Client.PutAsJsonWithCsrfAsync(
+            $"/api/users/me/settings/exercises/{exerciseId}",
+            new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true),
+            authCookie);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var settings = await response.Content.ReadFromJsonAsync<ExerciseSettingsResponse>(JsonOptions);
+        Assert.Null(settings!.WeightUnit);
+        Assert.Null(settings.EffortType);
+        Assert.Null(settings.ShowOneRepMax);
     }
 
     [Fact]
@@ -289,7 +312,8 @@ public class UserControllerTests(PostgresContainerFixture postgres) : Integratio
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var settings = await response.Content.ReadFromJsonAsync<ExerciseSettingsResponse>(JsonOptions);
-        Assert.Equal(WeightUnit.Lbs, settings!.WeightUnit);
+        // Lbs matches the user's global default, so it is normalized to null rather than stored.
+        Assert.Null(settings!.WeightUnit);
         Assert.Equal(EffortRatingType.Rir, settings.EffortType);
         Assert.False(settings.ShowOneRepMax);
     }
