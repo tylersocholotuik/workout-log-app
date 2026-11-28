@@ -138,7 +138,7 @@ export default function ExerciseCard({
                                          exerciseIndex,
                                      }: ExerciseCardProps) {
     const {workout, setWorkout} = useWorkoutContext();
-    const {settings} = useSettings();
+    const {settings, resolveExerciseDefaults, saveExerciseSettings, isSaveExerciseSettingsPending} = useSettings();
 
     const exerciseType = exercise.exercise.exerciseType;
 
@@ -146,7 +146,7 @@ export default function ExerciseCard({
     const [weightUnit, setWeightUnit] = useState(exercise.weightUnit?.toString());
     const [distanceUnit, setDistanceUnit] = useState(exercise.distanceUnit?.toString());
     const [effortType, setEffortType] = useState(exercise.effortType.toString());
-    const [showOneRepMax, setShowOneRepMax] = useState(settings?.showOneRepMax ?? exerciseType === "reps");
+    const [showOneRepMax, setShowOneRepMax] = useState(exercise.showOneRepMax);
     const [showTargets, setShowTargets] = useState(true);
     const targets = useMemo(() => deriveTargets(exercise.sets), [exercise.sets]);
 
@@ -237,16 +237,24 @@ export default function ExerciseCard({
         setWorkout(updatedWorkout);
     };
 
-    const changeExercise = (
+    const changeExercise = async (
         newExercise: Exercise,
         exerciseIndex?: number
     ) => {
         const originalExerciseType = workout.exercises[exerciseIndex!].exercise.exerciseType;
         const typeChanged = originalExerciseType !== newExercise.exerciseType;
+        
+        const resolvedDefaults = await resolveExerciseDefaults(newExercise.id, newExercise.exerciseType);
 
-        const newWeightUnit = newExercise.exerciseType === "cardio" ? null : exercise.weightUnit ?? settings?.weightUnit ?? "lbs";
-        const newDistanceUnit = newExercise.exerciseType === "cardio" || newExercise.exerciseType === "distance" ? exercise.distanceUnit ?? settings?.distanceUnit ?? "meters" : null;
-        const newEffortType = newExercise.exerciseType === "reps" ? settings?.effortType ?? "rpe" : "rpe";
+        const newWeightUnit = resolvedDefaults.weightUnit;
+        const newDistanceUnit = resolvedDefaults.distanceUnit;
+        const newEffortType = resolvedDefaults.effortType;
+        const newShowOneRepMax = resolvedDefaults.showOneRepMax;
+
+        // Apply the resolved settings if the exercise type changed (the previous settings may no
+        // longer be valid for the new type) or if the new exercise has its own override (the user
+        // deliberately configured settings for this specific exercise, which should always win).
+        const applyNewSettings = typeChanged || resolvedDefaults.hasOverride;
 
         // Update the exercise
         // If the exercise type has changed, reset the weightUnit, distanceUnit, and effortType accordingly
@@ -259,10 +267,11 @@ export default function ExerciseCard({
                         ...exercise,
                         exercise: newExercise,
                         exerciseId: newExercise.id,
-                        ...(typeChanged && {
+                        ...(applyNewSettings && {
                             weightUnit: newWeightUnit,
                             distanceUnit: newDistanceUnit,
                             effortType: newEffortType,
+                            showOneRepMax: newShowOneRepMax,
                         }),
                         sets: exercise.sets.map((set) =>
                             typeChanged ? createEmptySet() : {...set}
@@ -274,7 +283,7 @@ export default function ExerciseCard({
 
         setWorkout(updatedWorkout);
         
-        if (typeChanged) {
+        if (applyNewSettings) {
             setWeightUnit(newWeightUnit?.toString());
             setDistanceUnit(newDistanceUnit?.toString());
             setEffortType(newEffortType.toString());
@@ -284,7 +293,7 @@ export default function ExerciseCard({
     const saveInputChange = (
         exerciseIndex: number,
         field: string,
-        value: string
+        value: string | boolean
     ) => {
         const updatedWorkout = {
             ...workout,
@@ -356,6 +365,8 @@ export default function ExerciseCard({
         queryKey: ["exerciseHistory", exercise.exerciseId],
         queryFn: () => getExerciseHistory(exercise.exerciseId),
     });
+    
+    
 
     return (
         <>
@@ -536,7 +547,14 @@ export default function ExerciseCard({
                                                     <Switch
                                                         size="sm"
                                                         isSelected={showOneRepMax}
-                                                        onValueChange={setShowOneRepMax}
+                                                        onValueChange={(newValue) => {
+                                                            setShowOneRepMax(newValue);
+                                                            saveInputChange(
+                                                                exerciseIndex,
+                                                                "showOneRepMax",
+                                                                newValue
+                                                            );
+                                                        }}
                                                     >
                                                         Show e1RM
                                                     </Switch>}
@@ -549,6 +567,24 @@ export default function ExerciseCard({
                                                 >
                                                     Show Targets
                                                 </Switch>
+                                            </div>
+                                            <div className="mt-2">
+                                                <Button
+                                                    size="sm"
+                                                    color="primary"
+                                                    variant="light"
+                                                    disabled={isSaveExerciseSettingsPending}
+                                                    onPress={() => {
+                                                        saveExerciseSettings(exercise.exerciseId, {
+                                                            weightUnit: exercise.weightUnit,
+                                                            distanceUnit: exercise.distanceUnit,
+                                                            effortType: exercise.effortType,
+                                                            showOneRepMax: exercise.showOneRepMax
+                                                        });
+                                                    }}
+                                                >
+                                                    Save as default for this exercise
+                                                </Button>
                                             </div>
                                         </div>
                                     )}
