@@ -20,7 +20,8 @@ export const getUserExerciseSettings = (): Promise<ExerciseSettings[]> =>
         'Failed to fetch user exercise settings'
     );
 
-export const getUserExerciseSettingsByExerciseId = (exerciseId: number): Promise<ExerciseSettings> =>
+// Returns null when the user has no override for this exercise yet
+export const getUserExerciseSettingsByExerciseId = (exerciseId: number): Promise<ExerciseSettings | null> =>
   apiRequest(
         `${API_URL}/api/users/me/settings/exercises/${exerciseId}`,
         `Failed to fetch user exercise settings for exercise ID ${exerciseId}`
