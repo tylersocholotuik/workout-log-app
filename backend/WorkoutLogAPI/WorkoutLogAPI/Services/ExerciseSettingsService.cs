@@ -34,13 +34,12 @@ public class ExerciseSettingsService
         }
     }
 
-    public async Task<ExerciseSettings> GetExerciseSettingsByExerciseIdAsync(string userId, int exerciseId)
+    // Returns null when the user has no override for this exercise
+    public async Task<ExerciseSettings?> GetExerciseSettingsByExerciseIdAsync(string userId, int exerciseId)
     {
-        ExerciseSettings? settings;
-        
         try
         {
-            settings = await _context.ExerciseSettings  
+            return await _context.ExerciseSettings
                 .Include(es => es.Exercise)
                 .Where(es => es.UserId == userId && es.ExerciseId == exerciseId)
                 .FirstOrDefaultAsync();
@@ -50,14 +49,6 @@ public class ExerciseSettingsService
             _logger.LogError(ex, "Error retrieving exercise settings for user ID {UserId} and exercise ID {ExerciseId}: {Message}", userId, exerciseId, ex.Message);
             throw;
         }
-        
-        if (settings == null)
-        {
-            _logger.LogWarning("Exercise settings for user ID {UserId} and exercise ID {ExerciseId} not found.", userId, exerciseId);
-            throw new KeyNotFoundException("Exercise settings for this user ID and exercise ID were not found.");
-        }
-        
-        return settings;
     }
     
     public async Task<ExerciseSettings> UpsertExerciseSettingsAsync(string userId, int exerciseId, ExerciseSettingsRequest settingsRequest)
@@ -142,7 +133,13 @@ public class ExerciseSettingsService
     public async Task DeleteExerciseSettingsAsync(string userId, int exerciseId)
     {
         var settings = await GetExerciseSettingsByExerciseIdAsync(userId, exerciseId);
-        
+
+        if (settings == null)
+        {
+            _logger.LogWarning("Exercise settings for user ID {UserId} and exercise ID {ExerciseId} not found.", userId, exerciseId);
+            throw new KeyNotFoundException("Exercise settings for this user ID and exercise ID were not found.");
+        }
+
         try
         {
             _context.ExerciseSettings.Remove(settings);

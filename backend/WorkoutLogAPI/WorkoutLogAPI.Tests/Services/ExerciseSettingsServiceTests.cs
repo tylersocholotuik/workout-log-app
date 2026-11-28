@@ -86,18 +86,19 @@ public class ExerciseSettingsServiceTests
 
         var result = await service.GetExerciseSettingsByExerciseIdAsync("user-1", exercise.Id);
 
-        Assert.Equal(WeightUnit.Kg, result.WeightUnit);
+        Assert.Equal(WeightUnit.Kg, result!.WeightUnit);
         Assert.Equal(exercise.Name, result.Exercise.Name);
     }
 
     [Fact]
-    public async Task GetExerciseSettingsByExerciseIdAsync_WhenSettingsDoNotExist_ThrowsKeyNotFoundException()
+    public async Task GetExerciseSettingsByExerciseIdAsync_WhenSettingsDoNotExist_ReturnsNull()
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
 
-        await Assert.ThrowsAsync<KeyNotFoundException>(
-            () => service.GetExerciseSettingsByExerciseIdAsync("user-1", exercise.Id));
+        var result = await service.GetExerciseSettingsByExerciseIdAsync("user-1", exercise.Id);
+
+        Assert.Null(result);
     }
 
     [Fact]

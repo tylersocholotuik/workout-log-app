@@ -85,16 +85,18 @@ public class UserController : ControllerBase
     }
 
     [HttpGet("settings/exercises/{exerciseId:int}")]
-    public async Task<ActionResult<ExerciseSettingsResponse>> GetMyExerciseSettingsByExerciseId(int exerciseId)
+    public async Task<ActionResult<ExerciseSettingsResponse?>> GetMyExerciseSettingsByExerciseId(int exerciseId)
     {
         try
         {
             var exerciseSettings = await _exerciseSettingsService.GetExerciseSettingsByExerciseIdAsync(UserId, exerciseId);
-            return Ok(ExerciseSettingsResponse.FromExerciseSettings(exerciseSettings));
-        }
-        catch (KeyNotFoundException)
-        {
-            return NotFound();
+            var response = exerciseSettings == null ? null : ExerciseSettingsResponse.FromExerciseSettings(exerciseSettings);
+
+            // No override is a routine outcome (not every exercise has one), so return 200 with a
+            // literal JSON null body rather than 404 - callers resolve defaults on every exercise
+            // add/change. Ok(null) would be collapsed into 204 by the default output formatter, so
+            // JsonResult is used instead to force a real 200 with a null body.
+            return new JsonResult(response) { StatusCode = 200 };
         }
         catch (Exception)
         {

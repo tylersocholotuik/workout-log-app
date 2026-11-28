@@ -227,7 +227,7 @@ public class UserControllerTests(PostgresContainerFixture postgres) : Integratio
     }
 
     [Fact]
-    public async Task GetMyExerciseSettingsByExerciseId_WhenSettingsDoNotExist_ReturnsNotFound()
+    public async Task GetMyExerciseSettingsByExerciseId_WhenSettingsDoNotExist_ReturnsOkWithNullBody()
     {
         var (_, authCookie) = await RegisterUserAsync();
         var exerciseId = await GetSeededRepsExerciseIdAsync(authCookie);
@@ -235,7 +235,9 @@ public class UserControllerTests(PostgresContainerFixture postgres) : Integratio
         var response = await Client.GetWithCookieAsync(
             $"/api/users/me/settings/exercises/{exerciseId}", authCookie);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var settings = await response.Content.ReadFromJsonAsync<ExerciseSettingsResponse?>(JsonOptions);
+        Assert.Null(settings);
     }
 
     [Fact]
@@ -345,7 +347,9 @@ public class UserControllerTests(PostgresContainerFixture postgres) : Integratio
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var getResponse = await Client.GetWithCookieAsync(
             $"/api/users/me/settings/exercises/{exerciseId}", authCookie);
-        Assert.Equal(HttpStatusCode.NotFound, getResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        var getSettings = await getResponse.Content.ReadFromJsonAsync<ExerciseSettingsResponse?>(JsonOptions);
+        Assert.Null(getSettings);
     }
 
     [Fact]
