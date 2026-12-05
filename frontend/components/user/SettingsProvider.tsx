@@ -117,6 +117,17 @@ export default function SettingsProvider({children}: SettingsProviderProps) {
         }) => upsertUserExerciseSettings(newSettings.exerciseId, newSettings.settings),
         onSuccess: (newSettings) => {
             queryClient.setQueryData(userExerciseSettingsByExerciseIdQueryKey(user?.id, newSettings.exerciseId), newSettings);
+            queryClient.setQueryData(
+                userExerciseSettingsQueryKey(user?.id), 
+                (oldSettings: ExerciseSettings[] | undefined) => {
+                    if (!oldSettings) return [newSettings];
+                    if (oldSettings.some(s => s.exerciseId === newSettings.exerciseId)) {
+                        return oldSettings.map(s => s.exerciseId === newSettings.exerciseId ? newSettings : s);
+                    } else {
+                        return [...oldSettings, newSettings].sort((a, b) => 
+                            a.exerciseName.localeCompare(b.exerciseName));
+                    }
+                });
             
             addToast({
                 description: "Exercise settings saved!",
