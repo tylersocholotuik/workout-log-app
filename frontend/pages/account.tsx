@@ -8,6 +8,7 @@ import {
 import ProfileForm from "@/components/user/ProfileForm";
 import PreferencesForm from "@/components/user/PreferencesForm";
 import PasswordChangeForm from "@/components/user/PasswordChangeForm";
+import ExerciseSettingsTable from "@/components/user/ExercisePreferencesTable";
 
 export default function Account() {
     return (
@@ -34,6 +35,9 @@ export default function Account() {
                         </Tab>
                         <Tab title="Preferences">
                             <PreferencesForm />
+                        </Tab>
+                        <Tab title="Exercise Preferences">
+                            <ExerciseSettingsTable />
                         </Tab>
                         <Tab title="Security">
                             <PasswordChangeForm />
