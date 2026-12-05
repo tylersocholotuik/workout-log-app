@@ -1,6 +1,6 @@
 import {useState, useMemo} from "react";
 
-import {useQuery, useMutation, useQueryClient} from "@tanstack/react-query";
+import {useMutation, useQueryClient} from "@tanstack/react-query";
 
 import {useMediaQuery} from "react-responsive";
 
@@ -36,10 +36,11 @@ import {Exercise, ExerciseType} from "@/types";
 
 import {EXERCISE_TYPE_LABELS} from "@/lib/constants/labels";
 
-import {
-    getExercises,
-    addUserExercise,
-} from "@/lib/api/exercises";
+import {addUserExercise} from "@/lib/api/exercises";
+
+import {filterItemsByName} from "@/utils/filterItemsByName";
+
+import {useExercises, exercisesQueryKey} from "@/hooks/useExercises";
 
 interface ExerciseCreationError<TField extends string = "exerciseName" | "exerciseType"> {
     field: TField;
@@ -73,34 +74,16 @@ export default function SelectExerciseModal({
 
     const isMobile = useMediaQuery({maxWidth: 1024});
 
-    const {data: exercises = [], isLoading: isLoadingExercises} = useQuery({
-        queryKey: ["exercises"],
-        queryFn: getExercises
-    });
+    const {exercises, isLoadingExercises} = useExercises();
 
     // Return exercises that contain any of the words in the filterValue, regardless of order
     const filteredExercises = useMemo(
         () => {
-            const splitString = (value: string) =>
-                value.split(" ").filter((part) => part.trim() !== "");
-
-            const filterValueParts = splitString(filterValue);
-
-            let filteredExercises = exercises;
-
-            if (filterValue) {
-                filteredExercises = exercises.filter((exercise: Exercise) => {
-                    const exerciseParts = splitString(exercise.name);
-
-                    // Check if every part of the filterValue is included in any part of the exercise name
-                    // e.g filterValue "inc bench" will match "Bench Press (Incline)"
-                    return filterValueParts.every((filterPart) =>
-                        exerciseParts.some((exercisePart) =>
-                            exercisePart.toLowerCase().includes(filterPart.toLowerCase())
-                        )
-                    );
-                });
-            }
+            let filteredExercises = filterItemsByName({
+                items: exercises,
+                filterValue,
+                getName: (exercise: Exercise) => exercise.name,
+            });
 
             // Filter exercises by selected exercise types
             filteredExercises = filteredExercises.filter((exercise: Exercise) =>
@@ -133,7 +116,7 @@ export default function SelectExerciseModal({
         onSuccess: (newExercise) => {
             // Append new exercise to the existing exercises in the query cache
             // instead of refetching the entire list of exercises
-            queryClient.setQueryData(["exercises"], (oldExercises: Exercise[] = []) => [
+            queryClient.setQueryData(exercisesQueryKey, (oldExercises: Exercise[] = []) => [
                 ...oldExercises,
                 newExercise,
             ].sort((a, b) => a.name.localeCompare(b.name)));
