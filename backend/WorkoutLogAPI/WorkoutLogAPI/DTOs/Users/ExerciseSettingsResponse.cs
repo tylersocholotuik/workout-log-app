@@ -6,6 +6,7 @@ namespace WorkoutLogAPI.DTOs.Users;
 public record ExerciseSettingsResponse(
     int ExerciseId,
     string ExerciseName,
+    ExerciseType ExerciseType,
     WeightUnit? WeightUnit,
     DistanceUnit? DistanceUnit,
     EffortRatingType? EffortType,
@@ -13,6 +14,6 @@ public record ExerciseSettingsResponse(
 )
 {
     public static ExerciseSettingsResponse FromExerciseSettings(ExerciseSettings settings) =>
-        new(settings.ExerciseId, settings.Exercise.Name, settings.WeightUnit, settings.DistanceUnit,
+        new(settings.ExerciseId, settings.Exercise.Name, settings.Exercise.ExerciseType, settings.WeightUnit, settings.DistanceUnit,
             settings.EffortType, settings.ShowOneRepMax);
 }

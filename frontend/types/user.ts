@@ -1,4 +1,4 @@
-import { WeightUnit, DistanceUnit, EffortRatingType, Theme } from "@/types";
+import { WeightUnit, DistanceUnit, EffortRatingType, ExerciseType, Theme } from "@/types";
 
 export interface User {
     id: string;
@@ -27,6 +27,7 @@ export interface PatchUser {
 export interface ExerciseSettings {
     exerciseId: number;
     exerciseName: string;
+    exerciseType: ExerciseType;
     weightUnit: WeightUnit | null;
     distanceUnit: DistanceUnit | null;
     effortType: EffortRatingType | null;
