@@ -13,7 +13,14 @@ import {
     DropdownTrigger,
     Input,
     useDisclosure,
+    Pagination,
+    Card,
+    CardHeader,
+    CardBody,
+    Divider,
+    Spinner,
 } from "@heroui/react";
+import {useMediaQuery} from "react-responsive"
 import ExercisePreferencesModalForm from "@/components/user/ExercisePreferencesModalForm";
 import ConfirmationModal from "@/components/shared/ConfirmationModal";
 import {Icon} from "@iconify/react";
@@ -29,22 +36,46 @@ import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {deleteUserExerciseSettings} from "@/lib/api/users";
 import {useAuth} from "@/components/auth/AuthProvider";
 
-export default function ExercisePreferencesTable() {
+export default function ExercisePreferencesList() {
     const {allExerciseSettings, isLoading} = useSettings();
     const [filterValue, setFilterValue] = useState("");
     const [existingSettings, setExistingSettings] = useState<ExerciseSettings | undefined>(undefined);
+    const [page, setPage] = useState(1);
+
+    const isMobile = useMediaQuery({ query: '(max-width: 767px)' });
+    const rowsPerPage = isMobile ? 5 : 10;
+    const tableHeightClass = isMobile ? "min-h-[450px]" : "min-h-[530px]";
 
     const filteredSettings = useMemo(
-        () => {
-            return filterItemsByName({
-                items: allExerciseSettings,
-                filterValue,
-                getName: (setting: ExerciseSettings) => setting.exerciseName,
-            });
-        },
+        () => filterItemsByName({
+            items: allExerciseSettings,
+            filterValue,
+            getName: (setting: ExerciseSettings) => setting.exerciseName,
+        }),
         [allExerciseSettings, filterValue]
     );
-    
+
+    const pages = Math.ceil(filteredSettings.length / rowsPerPage);
+
+    // Clamp page to the valid range during render (e.g. rowsPerPage changed
+    // after switching between mobile and desktop layouts).
+    const currentPage = Math.min(Math.max(page, 1), pages || 1);
+
+    const paginatedSettings = useMemo(
+        () => {
+            const start = (currentPage - 1) * rowsPerPage;
+            const end = start + rowsPerPage;
+
+            return filteredSettings.slice(start, end);
+        },
+        [filteredSettings, currentPage, rowsPerPage]
+    );
+
+    const onFilterValueChange = (value: string) => {
+        setFilterValue(value);
+        setPage(1);
+    };
+
     const columns = [
         { name: "Exercise", key: "exerciseName" },
         { name: "Weight Unit", key: "weightUnit" },
@@ -54,6 +85,48 @@ export default function ExercisePreferencesTable() {
         { name: "Actions", key: "actions" },
     ];
     
+    const renderActionsMenu = (setting: ExerciseSettings) => (
+        <Dropdown>
+            <DropdownTrigger>
+                <Button
+                    color="default"
+                    size="sm"
+                    variant="light"
+                    isIconOnly
+                    aria-label="Actions"
+                >
+                    <Icon
+                        icon="mdi:dots-vertical"
+                        height="20"
+                        width="20"
+                    />
+                </Button>
+            </DropdownTrigger>
+            <DropdownMenu>
+                <DropdownItem
+                    key="edit"
+                    startContent={
+                        <EditIcon />
+                    }
+                    onPress={() => editExercisePreference(setting)}
+                >
+                    Edit
+                </DropdownItem>
+                <DropdownItem
+                    key="delete"
+                    color="danger"
+                    className="text-danger"
+                    startContent={
+                        <DeleteIcon />
+                    }
+                    onPress={() => deleteExercisePreference(setting)}
+                >
+                    Delete
+                </DropdownItem>
+            </DropdownMenu>
+        </Dropdown>
+    );
+
     const renderCell = (setting: ExerciseSettings, columnKey: Key) => {
         switch (columnKey) {
             case "exerciseName":
@@ -81,49 +154,7 @@ export default function ExercisePreferencesTable() {
                             ? "No" 
                             : "-";
             case "actions":
-                return (
-                    <>
-                        <Dropdown>
-                            <DropdownTrigger>
-                                <Button
-                                    color="default"
-                                    size="sm"
-                                    variant="light"
-                                    isIconOnly
-                                    aria-label="Actions"
-                                >
-                                    <Icon
-                                        icon="mdi:dots-vertical"
-                                        height="20"
-                                        width="20"
-                                    />
-                                </Button>
-                            </DropdownTrigger>
-                            <DropdownMenu>
-                                <DropdownItem 
-                                    key="edit"
-                                    startContent={
-                                        <EditIcon />
-                                    }
-                                    onPress={() => editExercisePreference(setting)}
-                                >
-                                Edit
-                            </DropdownItem>
-                                <DropdownItem 
-                                    key="delete" 
-                                    color="danger"
-                                    className="text-danger"
-                                    startContent={
-                                        <DeleteIcon />
-                                    }
-                                    onPress={() => deleteExercisePreference(setting)}
-                                >
-                                    Delete
-                                </DropdownItem>
-                            </DropdownMenu>
-                        </Dropdown>
-                    </>
-                );
+                return renderActionsMenu(setting);
             default:
                 return "";
         }
@@ -190,8 +221,8 @@ export default function ExercisePreferencesTable() {
                     size="sm"
                     startContent={<SearchIcon/>}
                     value={filterValue}
-                    onClear={() => setFilterValue("")}
-                    onValueChange={setFilterValue}
+                    onClear={() => onFilterValueChange("")}
+                    onValueChange={onFilterValueChange}
                 />
                 <div className="w-1/4 lg:w-1/2 flex justify-end">
                     <Button
@@ -209,32 +240,94 @@ export default function ExercisePreferencesTable() {
                     </Button>
                 </div>
             </div>
-            <Table
-                isCompact
-            >
-                <TableHeader columns={columns} >
-                    {(column) => (
-                        <TableColumn  key={column.key}> 
-                            {column.name}
-                        </TableColumn>
+            {isMobile ? (
+                <div className={`flex flex-col gap-3 ${tableHeightClass}`}>
+                    {isLoading ? (
+                        <div className="flex justify-center py-8">
+                            <Spinner />
+                        </div>
+                    ) : paginatedSettings.length === 0 ? (
+                        <p className="text-center text-foreground-500 py-8">
+                            No exercise preferences found
+                        </p>
+                    ) : (
+                        paginatedSettings.map((setting) => (
+                            <Card key={setting.exerciseId}>
+                                <CardHeader className="flex justify-between items-center">
+                                    <span className="font-semibold">{setting.exerciseName}</span>
+                                    {renderActionsMenu(setting)}
+                                </CardHeader>
+                                <Divider />
+                                <CardBody className="gap-2">
+                                    {columns
+                                        .filter((column) => column.key !== "exerciseName" && column.key !== "actions")
+                                        .map((column) => (
+                                            <div key={column.key} className="flex justify-between text-small">
+                                                <span className="text-foreground-500">{column.name}</span>
+                                                <span>{renderCell(setting, column.key)}</span>
+                                            </div>
+                                        ))}
+                                </CardBody>
+                            </Card>
+                        ))
                     )}
-                </TableHeader>
-                <TableBody 
-                    emptyContent="No exercise settings found" 
-                    isLoading={isLoading} 
-                    items={filteredSettings}
+                    <div className="flex w-full justify-center mt-auto pt-3">
+                        <Pagination
+                            isCompact
+                            showControls
+                            showShadow
+                            color="primary"
+                            page={currentPage}
+                            total={pages}
+                            onChange={(page) => setPage(page)}
+                        />
+                    </div>
+                </div>
+            ) : (
+                <Table
+                    aria-label="Exercise Preferences Table"
+                    isCompact
+                    bottomContent={
+                        <div className="flex w-full justify-center">
+                            <Pagination
+                                isCompact
+                                showControls
+                                showShadow
+                                color="primary"
+                                page={currentPage}
+                                total={pages}
+                                onChange={(page) => setPage(page)}
+                            />
+                        </div>
+                    }
+                    classNames={{
+                        wrapper: tableHeightClass
+                    }}
                 >
-                    {(setting) => (
-                        <TableRow key={setting.exerciseId}>
-                            {(columnKey) => (
-                                <TableCell key={columnKey}>
-                                    {renderCell(setting, columnKey)}
-                                </TableCell>
-                            )}
-                        </TableRow>
-                    )}
-                </TableBody>
-            </Table>
+                    <TableHeader columns={columns} >
+                        {(column) => (
+                            <TableColumn  key={column.key}> 
+                                {column.name}
+                            </TableColumn>
+                        )}
+                    </TableHeader>
+                    <TableBody 
+                        emptyContent="No exercise preferences found"
+                        isLoading={isLoading} 
+                        items={paginatedSettings}
+                    >
+                        {(setting) => (
+                            <TableRow key={setting.exerciseId}>
+                                {(columnKey) => (
+                                    <TableCell key={columnKey}>
+                                        {renderCell(setting, columnKey)}
+                                    </TableCell>
+                                )}
+                            </TableRow>
+                        )}
+                    </TableBody>
+                </Table>
+            )}
             
             <ExercisePreferencesModalForm 
                 key={formKey}
