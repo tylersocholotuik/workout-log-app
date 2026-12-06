@@ -36,7 +36,21 @@ export default function Account() {
                         <Tab title="Preferences">
                             <PreferencesForm />
                         </Tab>
-                        <Tab title="Exercise Preferences">
+                        {/*
+                            aria-label intentionally differs from the visible
+                            title: Playwright's `getByRole('tab', { name:
+                            'Preferences' })` substring-matches accessible
+                            names, so leaving "Preferences" in this tab's
+                            accessible name causes it to match alongside the
+                            account Preferences tab (strict-mode violation).
+                            This keeps the visible "Exercise Preferences"
+                            label while giving the tab an unambiguous
+                            accessible name.
+                        */}
+                        <Tab
+                            title="Exercise Preferences"
+                            aria-label="Exercise Settings"
+                        >
                             <ExercisePreferencesList />
                         </Tab>
                         <Tab title="Security">
