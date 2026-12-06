@@ -16,6 +16,8 @@ change behind it.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-06
+
 ### Added
 
 - Added a per-exercise settings feature: a new `exercise_settings` table (composite PK
@@ -648,7 +650,8 @@ not itemized here — this entry describes the state of the app as of this tag.
   `/health` endpoint for platform health checks.
 - Database migrations and idempotent seed data for local/dev environments.
 
-[Unreleased]: https://github.com/tylersocholotuik/workout-log-app/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/tylersocholotuik/workout-log-app/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/tylersocholotuik/workout-log-app/releases/tag/v1.13.0
 [1.12.0]: https://github.com/tylersocholotuik/workout-log-app/releases/tag/v1.12.0
 [1.11.1]: https://github.com/tylersocholotuik/workout-log-app/releases/tag/v1.11.1
 [1.11.0]: https://github.com/tylersocholotuik/workout-log-app/releases/tag/v1.11.0
