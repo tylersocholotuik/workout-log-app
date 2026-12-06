@@ -276,23 +276,49 @@ public class UserControllerTests(PostgresContainerFixture postgres) : Integratio
     }
 
     [Fact]
-    public async Task AddOrUpdateMyExerciseSettings_WhenOverrideMatchesGlobalDefaults_StoresNullOverride()
+    public async Task AddOrUpdateMyExerciseSettings_WhenOverrideMatchesGlobalDefaults_ReturnsValidationProblem()
     {
         var (_, authCookie) = await RegisterUserAsync();
         var exerciseId = await GetSeededRepsExerciseIdAsync(authCookie);
 
         // A newly-registered user's global defaults are Lbs/Rpe/true; submitting those exact
-        // values for an exercise override should not "freeze" the exercise at today's defaults.
+        // values has nothing to override, so creating a settings row should be rejected.
         var response = await Client.PutAsJsonWithCsrfAsync(
             $"/api/users/me/settings/exercises/{exerciseId}",
             new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true),
             authCookie);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var settings = await response.Content.ReadFromJsonAsync<ExerciseSettingsResponse>(JsonOptions);
-        Assert.Null(settings!.WeightUnit);
-        Assert.Null(settings.EffortType);
-        Assert.Null(settings.ShowOneRepMax);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var getResponse = await Client.GetWithCookieAsync(
+            $"/api/users/me/settings/exercises/{exerciseId}", authCookie);
+        var persisted = await getResponse.Content.ReadFromJsonAsync<ExerciseSettingsResponse?>(JsonOptions);
+        Assert.Null(persisted);
+    }
+
+    [Fact]
+    public async Task AddOrUpdateMyExerciseSettings_WhenRevertingExistingOverrideToMatchGlobalDefaults_DeletesSettingsAndReturnsNoContent()
+    {
+        var (_, authCookie) = await RegisterUserAsync();
+        var exerciseId = await GetSeededRepsExerciseIdAsync(authCookie);
+        await Client.PutAsJsonWithCsrfAsync(
+            $"/api/users/me/settings/exercises/{exerciseId}",
+            new ExerciseSettingsRequest(WeightUnit.Kg, null, EffortRatingType.Rpe, true),
+            authCookie);
+
+        // Reverting the only real override (WeightUnit) back to the global default (Lbs) leaves
+        // nothing to override, so the settings row should be deleted rather than stored all-null.
+        var response = await Client.PutAsJsonWithCsrfAsync(
+            $"/api/users/me/settings/exercises/{exerciseId}",
+            new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true),
+            authCookie);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        var getResponse = await Client.GetWithCookieAsync(
+            $"/api/users/me/settings/exercises/{exerciseId}", authCookie);
+        var persisted = await getResponse.Content.ReadFromJsonAsync<ExerciseSettingsResponse?>(JsonOptions);
+        Assert.Null(persisted);
     }
 
     [Fact]

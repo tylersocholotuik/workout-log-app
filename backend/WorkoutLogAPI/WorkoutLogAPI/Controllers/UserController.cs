@@ -152,6 +152,14 @@ public class UserController : ControllerBase
         try
         {
             var exerciseSettings = await _exerciseSettingsService.UpsertExerciseSettingsAsync(UserId, exerciseId, settingsRequest);
+            
+            // UpsertExerciseSettingsAsync returns null if the settings were deleted
+            // (i.e., the user set all settings to their default values)
+            if (exerciseSettings == null)
+            {
+                return NoContent();
+            }
+            
             return Ok(ExerciseSettingsResponse.FromExerciseSettings(exerciseSettings));
         }
         catch (KeyNotFoundException)

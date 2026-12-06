@@ -53,7 +53,7 @@ public class ExerciseSettingsService
         }
     }
     
-    public async Task<ExerciseSettings> UpsertExerciseSettingsAsync(string userId, int exerciseId, ExerciseSettingsRequest settingsRequest)
+    public async Task<ExerciseSettings?> UpsertExerciseSettingsAsync(string userId, int exerciseId, ExerciseSettingsRequest settingsRequest)
     {
         Exercise? exercise;
         
@@ -127,9 +127,22 @@ public class ExerciseSettingsService
             var settings = await _context.ExerciseSettings
                 .Where(es => es.UserId == userId && es.ExerciseId == exerciseId)
                 .FirstOrDefaultAsync();
+            
+            var shouldDelete = normalizedRequest.WeightUnit == null &&
+                           normalizedRequest.DistanceUnit == null &&
+                           normalizedRequest.EffortType == null &&
+                           normalizedRequest.ShowOneRepMax == null;
 
             if (settings == null)
             {
+                // In add mode, simply return an error if the user tries to create an override that is identical to their default settings
+                if (shouldDelete)
+                {
+                    errors.Add(nameof(settingsRequest), ["At least one setting must differ from the user's default settings to create an override."]);
+                    _logger.LogWarning("Validation failed for exercise settings for user ID {UserId} and exercise ID {ExerciseId}: {Errors}", userId, exerciseId, errors);
+                    throw new FieldValidationException(errors);
+                }
+                
                 settings = new ExerciseSettings
                 {
                     UserId = userId,
@@ -141,6 +154,14 @@ public class ExerciseSettingsService
                 };
 
                 _context.ExerciseSettings.Add(settings);
+            }
+            else if (shouldDelete)
+            {
+                // In Edit mode, if the user has an existing override and they try to set all settings to their default values,
+                // delete the override
+                _context.ExerciseSettings.Remove(settings);
+                await _context.SaveChangesAsync();
+                return null;
             }
             else
             {

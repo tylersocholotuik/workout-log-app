@@ -263,7 +263,7 @@ public class ExerciseSettingsServiceTests
     }
 
     [Fact]
-    public async Task UpsertExerciseSettingsAsync_WhenFieldsMatchGlobalDefaults_NormalizesThemToNull()
+    public async Task UpsertExerciseSettingsAsync_WhenCreatingSettingsThatAllMatchGlobalDefaults_ThrowsFieldValidationException()
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
@@ -271,13 +271,16 @@ public class ExerciseSettingsServiceTests
             context, weightUnit: WeightUnit.Lbs, effortType: EffortRatingType.Rpe, showOneRepMax: true);
 
         // Every field in the request matches the user's current global defaults, so none of them
-        // represent a genuine per-exercise override and all should be normalized to null.
-        var result = await service.UpsertExerciseSettingsAsync(
-            "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true));
+        // represent a genuine per-exercise override. There is nothing to create, so this should
+        // fail rather than silently insert an all-null row.
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
+            () => service.UpsertExerciseSettingsAsync(
+                "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true)));
 
-        Assert.Null(result.WeightUnit);
-        Assert.Null(result.EffortType);
-        Assert.Null(result.ShowOneRepMax);
+        Assert.Contains(
+            "At least one setting must differ from the user's default settings to create an override.",
+            ex.Errors["settingsRequest"]);
+        Assert.Empty(context.ExerciseSettings);
     }
 
     [Fact]
@@ -299,7 +302,7 @@ public class ExerciseSettingsServiceTests
     }
 
     [Fact]
-    public async Task UpsertExerciseSettingsAsync_WhenUpdatingExistingSettingsToMatchGlobalDefaults_NormalizesThemToNull()
+    public async Task UpsertExerciseSettingsAsync_WhenUpdatingExistingSettingsToMatchGlobalDefaults_DeletesSettingsAndReturnsNull()
     {
         var (context, service) = CreateSut();
         var exercise = SeedExercise(context);
@@ -308,13 +311,13 @@ public class ExerciseSettingsServiceTests
         context.ExerciseSettings.Add(SampleSettings("user-1", exercise.Id));
         await context.SaveChangesAsync();
 
-        // The user is reverting a previously-set override back to the global default.
+        // The user is reverting every previously-set override back to the global default,
+        // leaving nothing to override, so the row should be deleted rather than stored all-null.
         var result = await service.UpsertExerciseSettingsAsync(
             "user-1", exercise.Id, new ExerciseSettingsRequest(WeightUnit.Lbs, null, EffortRatingType.Rpe, true));
 
-        Assert.Null(result.WeightUnit);
-        Assert.Null(result.EffortType);
-        Assert.Null(result.ShowOneRepMax);
+        Assert.Null(result);
+        Assert.Empty(context.ExerciseSettings);
     }
 
     [Fact]
