@@ -12,6 +12,7 @@ import {
     RadioGroup,
     Radio,
     Spinner,
+    Alert,
 } from "@heroui/react";
 import {useExercises} from "@/hooks/useExercises";
 import {useSettings} from "@/components/user/SettingsProvider";
@@ -80,6 +81,33 @@ export default function ExercisePreferencesModalForm({isOpen, onOpenChange, exis
             }
         },
         [formData, existingSettings]
+    );
+    
+    // Check if all settings match the defaults for the selected exercise type
+    // This is used to disable the save button when all settings are default (add mode only)
+    const isAllDefault = useMemo(
+        () => {
+            // In edit mode, allow the save button to be enabled if all settings match defaults
+            // This allows the user to delete their settings by setting all values to default
+            if (existingSettings) return false
+            
+            switch (selectedExerciseType) {
+                case "reps":
+                    return (formData.weightUnit === null || formData.weightUnit === settings?.weightUnit)
+                        && (formData.effortType === null || formData.effortType === settings?.effortType)
+                        && (formData.showOneRepMax === null || formData.showOneRepMax === settings?.showOneRepMax);
+                case "distance":
+                    return (formData.weightUnit === null || formData.weightUnit === settings?.weightUnit)
+                        && (formData.distanceUnit === null || formData.distanceUnit === settings?.distanceUnit);
+                case "time":
+                    return formData.weightUnit === null || formData.weightUnit === settings?.weightUnit;
+                case "cardio":
+                    return formData.distanceUnit === null || formData.distanceUnit === settings?.distanceUnit;
+                default:
+                    return true;
+            }
+        },
+        [formData, settings, selectedExerciseType, existingSettings]
     );
     
     const onSelectionChange = (key: Key | null) => {
@@ -295,6 +323,15 @@ export default function ExercisePreferencesModalForm({isOpen, onOpenChange, exis
                                     {isSettingsLoading ? <Spinner /> : renderRadioGroups()}
                                 </div>
                             </Form>
+                            <Alert
+                                className="mt-4"    
+                                color="warning"
+                                variant="flat"
+                                title={`
+                                    Exercises preferences cannot be saved if all settings are set to their default values.
+                                    If an existing exercise preference is edited back to its default values, it will be deleted.
+                                `}
+                            />
                         </ModalBody>
                         <ModalFooter>
                             <Button 
@@ -311,7 +348,11 @@ export default function ExercisePreferencesModalForm({isOpen, onOpenChange, exis
                                 type="submit"
                                 form="exercise-preferences-form"
                                 isLoading={isSaveExerciseSettingsPending}
-                                isDisabled={isSaveExerciseSettingsPending || !isDirty || formData.exerciseId === 0}
+                                isDisabled={isSaveExerciseSettingsPending 
+                                    || !isDirty 
+                                    || formData.exerciseId === 0 
+                                    || isAllDefault
+                                }
                             >
                                 Save
                             </Button>
