@@ -274,6 +274,35 @@ cookie as first-party — avoiding Safari/WebKit's blocking of third-party
   policy and by an `AdminEndpoints:HardDeleteTestWorkoutsEnabled`
   configuration flag (disabled in production), since its one endpoint hard
   -deletes data and exists solely to clean up Playwright E2E test runs.
+- **Per-exercise setting overrides normalize themselves to avoid
+  redundant rows:** `ExerciseSettingsService.UpsertExerciseSettingsAsync`
+  rewrites any field in the incoming `ExerciseSettingsRequest` that
+  matches the user's current `user_settings` value to `null` before
+  saving, so the frontend can submit a full settings object (e.g. a
+  "save as default for this exercise" action from the workout editor)
+  without first diffing it against the user's global defaults. If this
+  reduces an *existing* override to all-`null` fields, the row is deleted
+  instead of saved and the method returns `null`; `UserController` maps
+  that to `204 No Content` rather than the usual `200`. Creating a
+  *brand-new* override that normalizes to all-`null` is rejected instead,
+  via `FieldValidationException` → `400 ValidationProblem`, since there's
+  no existing row to delete and persisting one would be a pure no-op. See
+  [database-design.md](database-design.md#exercise_settings) for the
+  normalization rationale and schema.
+- **Field/exercise-type compatibility is validated in one shared place:**
+  `ExerciseCompatibilityValidator` (a static validator, not a service)
+  enforces which settings fields are meaningful for which
+  `ExerciseType` (e.g. no `distanceUnit` on `Reps`/`Time`, no
+  `weightUnit` on `Cardio`, `Rir` only valid on `Reps`), and is used by
+  both `WorkoutService` (validating `WorkoutExerciseDto`) and
+  `ExerciseSettingsService` (validating `ExerciseSettingsRequest`), so the
+  two call sites can't drift apart on what's considered valid for a given
+  exercise type. Validation failures accumulate into a
+  `Dictionary<string, List<string>>` via the `AddError` extension method
+  (`ValidationErrorExtensions`), then convert to a `ModelStateDictionary`
+  via `ToModelState()` (`ModelStateDictionaryExtensions`) so they can flow
+  through the same `FieldValidationException` → `ValidationProblem()`
+  pipeline as any other field-level validation error.
 - **Composition root:** `Program.cs` uses top-level statements but exposes a
   `public partial class Program` at the bottom so
   `WebApplicationFactory<Program>` can boot a real in-process instance of

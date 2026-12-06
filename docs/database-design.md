@@ -42,6 +42,8 @@ erDiagram
     USER ||--o{ EXERCISE : "owns (custom exercises)"
     USER ||--o{ PASSWORD_RESET_TOKEN : "requests"
     USER ||--|| USER_SETTINGS : "has"
+    USER ||--o{ EXERCISE_SETTINGS : "overrides"
+    EXERCISE ||--o{ EXERCISE_SETTINGS : "overridden by"
     WORKOUT ||--o{ WORKOUT_EXERCISE : "contains"
     EXERCISE ||--o{ WORKOUT_EXERCISE : "performed as"
     WORKOUT_EXERCISE ||--o{ SET : "contains"
@@ -91,6 +93,7 @@ erDiagram
         string weight_unit "lbs / kg"
         string distance_unit "meters / kilometers / miles"
         string effort_type "rpe / rir"
+        bool show_one_rep_max
         int exercise_id FK
         string workout_id FK
         bool deleted
@@ -133,6 +136,17 @@ erDiagram
         string distance_unit "meters / kilometers / miles"
         string effort_type "rpe / rir"
         bool show_one_rep_max
+    }
+
+    EXERCISE_SETTINGS {
+        int exercise_id PK, FK
+        string user_id PK, FK
+        string weight_unit "lbs / kg, null = use user default"
+        string distance_unit "meters / kilometers / miles, null = use user default"
+        string effort_type "rpe / rir, null = use user default"
+        bool show_one_rep_max "null = use user default"
+        datetime created_at
+        datetime updated_at
     }
 
     REVOKED_TOKEN {
@@ -191,6 +205,49 @@ case. Updated via JSON merge-patch semantics
 [`api-reference.md`](api-reference.md#patch-settings)): a `null`/omitted
 field means "leave unchanged", distinguishing it from `PatchUserDto` only
 in that every field here already has a non-null default to fall back on.
+
+### `exercise_settings`
+
+Per-user, per-exercise overrides of `user_settings` — lets a user pin a
+different weight/distance unit, effort rating type, or "show e1RM" value
+for one specific exercise (e.g. always use `kg` for "Deadlift" even
+though their global default is `lbs`). Managed from the Account page's
+Exercise Preferences list (see
+[`frontend-architecture.md`](frontend-architecture.md#account--settings))
+and via `PUT`/`DELETE /api/users/me/settings/exercises/{exerciseId}` (see
+[`api-reference.md`](api-reference.md#put-settingsexercisesexerciseid)).
+
+- `exercise_id`, `user_id` (composite PK **and** FK, `ON DELETE CASCADE`
+  on both `exercises.id` and `users.id`) — at most one override row per
+  user/exercise pair; no surrogate key needed since the pair is already
+  unique.
+- `weight_unit`, `distance_unit`, `effort_type` (nullable, same
+  enums/converters as `user_settings`), `show_one_rep_max` (nullable
+  `bool`) — `null` on any field means "fall back to this user's
+  `user_settings` value", **not** "unset"/"disabled". A row with every
+  field `null` is meaningless (equivalent to no override at all), so the
+  service layer never persists one — see the normalization behavior
+  below.
+- `created_at` / `updated_at` — audited via `IAuditableEntity`, unlike
+  `user_settings` (whose single row per user is created once and never
+  needs an audit trail beyond `updated_at` already existing elsewhere;
+  `exercise_settings` rows are created/deleted repeatedly as the user adds
+  and removes overrides).
+
+`ExerciseSettingsService.UpsertExerciseSettingsAsync` **normalizes** every
+incoming request before saving it: any field equal to the user's current
+`user_settings` value is rewritten to `null`, so a request that happens to
+match the global default never creates a redundant override. If this
+normalization reduces an *existing* override to all-`null` fields (i.e.
+the user edited it back to match every default), the row is **deleted**
+instead of saved — `PUT` returns `204 No Content` in that case rather than
+the usual `200` with a body. Creating a *brand-new* override that
+normalizes to all-`null` is rejected with a `400` instead (there's no
+existing row to delete, so it would be a no-op create). Field/exercise-
+type compatibility (e.g. no `distance_unit` on a `Reps` exercise) is
+validated first, via the same `ExerciseCompatibilityValidator` used for
+`workout_exercises` (see
+[`backend-architecture.md`](backend-architecture.md#other-notable-design-points)).
 
 ### `exercises`
 
@@ -262,6 +319,15 @@ catalog entry itself.
   converter). Determines how every set's `effort_rating` on this
   exercise-within-a-workout is interpreted and validated (see
   [`sets`](#sets) below)
+- `show_one_rep_max` (`bool`, non-nullable, defaults `false`) — whether to
+  display the estimated one-rep max for this logged exercise instance
+  (`Reps` exercises only). Seeded from the resolved per-exercise/global
+  default when the exercise is added or its type is changed (see
+  [`exercise_settings`](#exercise_settings) and
+  [`frontend-architecture.md`](frontend-architecture.md#workout-editor-settings-defaults)),
+  then edited directly here afterwards like any other instance-specific
+  field — it does not stay in sync with later changes to the user's
+  defaults.
 - `exercise_id` (FK to `exercises.id`, `ON DELETE RESTRICT`)
 - `workout_id` (FK to `workouts.id`, `ON DELETE RESTRICT`)
 - `deleted`, `created_at`, `updated_at`
@@ -445,3 +511,12 @@ Notable migrations beyond the initial schema:
   override on top of the convention, a quirk-fix for EF Core treating an
   enum's default value (`Theme.Light == 0`) as "unset" and skipping it in
   generated `INSERT`s otherwise.
+- `CreateExerciseSettingsTable` — added the `exercise_settings` table
+  described above, and (in the same migration) added
+  `workout_exercises.show_one_rep_max` as non-nullable with a `false`
+  default, then backfilled it to `true` for every existing `Reps`-type
+  `workout_exercises` row via a raw SQL `UPDATE`, matching the
+  `user_settings` default of `show_one_rep_max = true` these rows had
+  previously been using implicitly (before this flag was tracked
+  per-workout-exercise at all, it lived only as ephemeral frontend state).
+
