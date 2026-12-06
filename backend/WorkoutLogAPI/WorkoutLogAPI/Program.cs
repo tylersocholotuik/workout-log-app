@@ -14,15 +14,15 @@ using WorkoutLogAPI.Constants;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// AddError DbContext
+// Add DbContext
 builder.Services.AddDbContext<WorkoutDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// AddError health checks
+// Add health checks
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<WorkoutDbContext>(tags: new[] { "ready" });
 
-// AddError Services
+// Add Services
 builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<ExerciseService>();
 builder.Services.AddScoped<WorkoutService>();
@@ -32,7 +32,7 @@ builder.Services.AddScoped<UserSettingsService>();
 builder.Services.AddScoped<ExerciseSettingsService>();
 builder.Services.AddScoped<AuthService>();
 
-// AddError Authentication
+// Add Authentication
 var jwtSettings = builder.Configuration.GetSection("Jwt");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -121,7 +121,7 @@ builder.Services.AddControllers()
             new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 builder.Services.AddOpenApi();
 
-// AddError CORS
+// Add CORS
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? throw new InvalidOperationException("Cors:AllowedOrigins configuration is missing");
 
