@@ -52,8 +52,9 @@ export const updateUserSettings = (settings: Partial<UserSettings>): Promise<Use
             body: JSON.stringify(settings),
         }
     );
-    
-export const upsertUserExerciseSettings = (exerciseId: number, settings: Partial<ExerciseSettings>): Promise<ExerciseSettings> =>
+
+// Returns null if the override was deleted (i.e., the user set all settings to their default values)
+export const upsertUserExerciseSettings = (exerciseId: number, settings: Partial<ExerciseSettings>): Promise<ExerciseSettings | null> =>
     apiRequest(
         `${API_URL}/api/users/me/settings/exercises/${exerciseId}`,
         `Failed to upsert user exercise settings for exercise ID ${exerciseId}`,
@@ -63,6 +64,7 @@ export const upsertUserExerciseSettings = (exerciseId: number, settings: Partial
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(settings),
+            nullStatuses: [204],
         }
     );
 

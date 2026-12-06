@@ -115,24 +115,41 @@ export default function SettingsProvider({children}: SettingsProviderProps) {
             exerciseId: number, 
             settings: Partial<ExerciseSettings> 
         }) => upsertUserExerciseSettings(newSettings.exerciseId, newSettings.settings),
-        onSuccess: (newSettings) => {
-            queryClient.setQueryData(userExerciseSettingsByExerciseIdQueryKey(user?.id, newSettings.exerciseId), newSettings);
-            queryClient.setQueryData(
-                userExerciseSettingsQueryKey(user?.id), 
-                (oldSettings: ExerciseSettings[] | undefined) => {
-                    if (!oldSettings) return [newSettings];
-                    if (oldSettings.some(s => s.exerciseId === newSettings.exerciseId)) {
-                        return oldSettings.map(s => s.exerciseId === newSettings.exerciseId ? newSettings : s);
-                    } else {
-                        return [...oldSettings, newSettings].sort((a, b) => 
-                            a.exerciseName.localeCompare(b.exerciseName));
-                    }
-                });
-            
-            addToast({
-                description: "Exercise settings saved!",
-                color: "success"
-            })
+        onSuccess: (newSettings, variables) => {
+            if (newSettings === null) {
+                // If the settings were deleted (i.e., the user set all settings to their default values),
+                // get the exerciseId from the mutation variables since there is no response body to read it from.
+                const {exerciseId} = variables;
+
+                queryClient.setQueryData(userExerciseSettingsByExerciseIdQueryKey(user?.id, exerciseId), null);
+                queryClient.setQueryData(
+                    userExerciseSettingsQueryKey(user?.id),
+                    (oldSettings: ExerciseSettings[] | undefined) =>
+                        oldSettings?.filter(s => s.exerciseId !== exerciseId));
+
+                addToast({
+                    description: "Exercise setting was deleted. All settings for this exercise are now using the user's default settings.",
+                    color: "warning"
+                })
+            } else {
+                queryClient.setQueryData(userExerciseSettingsByExerciseIdQueryKey(user?.id, newSettings.exerciseId), newSettings);
+                queryClient.setQueryData(
+                    userExerciseSettingsQueryKey(user?.id),
+                    (oldSettings: ExerciseSettings[] | undefined) => {
+                        if (!oldSettings) return [newSettings];
+                        if (oldSettings.some(s => s.exerciseId === newSettings.exerciseId)) {
+                            return oldSettings.map(s => s.exerciseId === newSettings.exerciseId ? newSettings : s);
+                        } else {
+                            return [...oldSettings, newSettings].sort((a, b) =>
+                                a.exerciseName.localeCompare(b.exerciseName));
+                        }
+                    });
+
+                addToast({
+                    description: "Exercise settings saved!",
+                    color: "success"
+                })   
+            }
         }
     });
     
