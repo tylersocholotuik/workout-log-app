@@ -29,6 +29,7 @@ builder.Services.AddScoped<WorkoutService>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<UserSettingsService>();
+builder.Services.AddScoped<ExerciseSettingsService>();
 builder.Services.AddScoped<AuthService>();
 
 // Add Authentication

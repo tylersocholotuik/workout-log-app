@@ -23,6 +23,7 @@ export const createEmptyWorkoutExercise = (): WorkoutExercise => ({
     weightUnit: null,
     distanceUnit: null,
     effortType: "rpe",
+    showOneRepMax: false,
     exerciseId: 0,
     exercise: { 
         id: 0, 

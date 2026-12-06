@@ -99,7 +99,7 @@ export default function WorkoutLog() {
     const { user, isLoading: isAuthLoading } = useAuth();
     const userId = user?.id ?? "";
     
-    const { settings, isLoading: isSettingsLoading } = useSettings();
+    const { settings, isLoading: isSettingsLoading, resolveExerciseDefaults } = useSettings();
 
     const detailsModal = useDisclosure();
     const deleteModal = useDisclosure();
@@ -340,17 +340,17 @@ export default function WorkoutLog() {
     },[router.events]);
     
 
-    const addExercise = (exercise: Exercise) => {
+    const addExercise = async (exercise: Exercise) => {
         const updatedWorkout = { ...workout };
         const newWorkoutExercise = createEmptyWorkoutExercise();
         newWorkoutExercise.exerciseId = exercise.id;
         newWorkoutExercise.exercise = exercise;
         newWorkoutExercise.workoutId = workout.id;
-        newWorkoutExercise.weightUnit = exercise.exerciseType !== "cardio" ? settings?.weightUnit ?? "lbs" : null;
-        newWorkoutExercise.distanceUnit = 
-            exercise.exerciseType === "cardio" || exercise.exerciseType === "distance" ? settings?.distanceUnit ?? "meters" : null;
-        newWorkoutExercise.effortType = 
-            exercise.exerciseType === "reps" ? settings?.effortType ?? "rpe": "rpe";
+        const resolvedDefaults = await resolveExerciseDefaults(exercise.id, exercise.exerciseType);
+        newWorkoutExercise.weightUnit = resolvedDefaults.weightUnit;
+        newWorkoutExercise.distanceUnit = resolvedDefaults.distanceUnit;
+        newWorkoutExercise.effortType = resolvedDefaults.effortType;
+        newWorkoutExercise.showOneRepMax = resolvedDefaults.showOneRepMax;
         // automatically add an empty set when adding a new exercise
         const newSet = createEmptySet();
         newWorkoutExercise.sets.push(newSet);

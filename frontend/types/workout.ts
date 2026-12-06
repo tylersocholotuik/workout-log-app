@@ -17,6 +17,7 @@ export interface WorkoutExercise {
     weightUnit: WeightUnit | null;
     distanceUnit: DistanceUnit | null;
     effortType: EffortRatingType;
+    showOneRepMax: boolean;
     exerciseId: number;
     exercise: Exercise;
     workoutId: string;

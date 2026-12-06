@@ -97,6 +97,8 @@ The account page (linked from the avatar menu in the navbar) has three tabs:
 -   **Preferences** — set your default theme (light/dark), weight unit (lbs/kg), distance unit (meters/kilometers/miles), effort rating type (RPE/RIR), and whether to show the estimated one-rep max. These become the defaults applied whenever you add a new exercise to a workout, and changing your theme here applies immediately, app-wide.
 -   **Security** — change your password (requires your current password). A confirmation warns you that you'll be logged out of your current session afterward, and a confirmation email is sent in case the change wasn't you.
 
+Below the tabs, an **Exercise Preferences** list lets you override your default settings for individual exercises — e.g. always log "Deadlift" in kg even though your global default is lbs. Add or edit an override from a modal form that only shows the fields relevant to the selected exercise's type; saving an override back to every default value deletes it instead of keeping a redundant entry. The list is a sortable/searchable table on desktop and a stacked card list on mobile. You can also save an exercise's current in-workout settings as its default directly from the workout editor, without visiting the account page.
+
 ## Tech Stack
 
 ### Frontend

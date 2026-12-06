@@ -116,8 +116,12 @@ re-authentication on this device too.
 |---|---|---|
 | GET | `/` | Return the currently authenticated user. Replaces the old `GET /api/auth/me`. |
 | GET | `/settings` | Return the currently authenticated user's settings (theme/unit/effort-type preferences). |
+| GET | `/settings/exercises` | List every per-exercise setting override the current user has. |
+| GET | `/settings/exercises/{exerciseId}` | Get the current user's override for one exercise, or `null` if none exists. |
 | PATCH | `/` | Partially update the current user's profile fields. |
 | PATCH | `/settings` | Partially update the current user's settings. |
+| PUT | `/settings/exercises/{exerciseId}` | Create/update (or delete, if normalized to no-op) the current user's override for one exercise. |
+| DELETE | `/settings/exercises/{exerciseId}` | Delete the current user's override for one exercise. |
 
 #### `GET /`
 
@@ -171,6 +175,67 @@ merge-patch semantics: omitted/`null` = unchanged):
 
 - `200 OK` → `UserSettingsDto`
 - `404 Not Found` if the user's settings row no longer exists
+
+#### `GET /settings/exercises`, `GET /settings/exercises/{exerciseId}`
+
+Per-exercise overrides let a user pin a weight/distance unit, effort
+rating type, or "show e1RM" value for one specific exercise, overriding
+their global `UserSettingsDto` just for that exercise (`null` fields fall
+back to the global default — see
+[database-design.md](database-design.md#table-reference)).
+
+- `GET /settings/exercises` → `200 OK` → `ExerciseSettingsResponse[]`
+  (every override the user has, one per exercise)
+- `GET /settings/exercises/{exerciseId}` → `200 OK` →
+  `ExerciseSettingsResponse` **or a literal JSON `null`** if the user has
+  no override for that exercise — this is a routine, expected response
+  (not every exercise has one), not a `404`. It's deliberately returned as
+  a real `200` with a `null` body (not `204`) so the frontend can
+  distinguish "no override" from "endpoint succeeded with nothing to
+  say"; the frontend resolves effective per-exercise defaults by calling
+  this on every exercise add/change.
+
+#### `PUT /settings/exercises/{exerciseId}` 
+
+Request body: `ExerciseSettingsRequest` — all fields nullable, `null`
+means "use the user's global default for this field":
+```json
+{
+  "weightUnit": "kg",
+  "distanceUnit": null,
+  "effortType": "rir",
+  "showOneRepMax": null
+}
+```
+
+Creates the override if none exists, otherwise replaces it. Before
+saving, the server **normalizes** the request: any field equal to the
+user's current global default is rewritten to `null`, since a value
+matching the default doesn't need to be stored as an override. This
+means it's safe for the frontend to always submit every field (e.g. a
+"save current in-workout settings as the default for this exercise"
+action) without manually diffing against the user's defaults first.
+
+- `200 OK` → `ExerciseSettingsResponse` (the override, after normalization)
+- `204 No Content` → the request normalized to all-`null` fields on an
+  **existing** override (i.e., editing it back to match every global
+  default) — the server deletes the row instead of persisting a no-op
+  override, and returns no body.
+- `400 Bad Request` → `ValidationProblem` (`{ "errors": { field: string[] } }`)
+  in two cases:
+  - **Incompatible field for the exercise's type** (e.g. a `distanceUnit`
+    on a `Reps` exercise, an `effortType` of `"rir"` on a non-`Reps`
+    exercise) — see `Validation/ExerciseCompatibilityValidator.cs`.
+  - **No-op override on creation**: normalizing an *add* request (no
+    existing override) down to all-`null` fields is rejected outright
+    (there's nothing to delete, so there's nothing useful to create)
+    rather than silently succeeding with no effect.
+- `404 Not Found` if the exercise doesn't exist / isn't visible to the user
+
+#### `DELETE /settings/exercises/{exerciseId}`
+
+- `204 No Content` on success
+- `404 Not Found` if the user has no override for that exercise
 
 ## Workouts — `/api/workouts` (all endpoints 🔒)
 
@@ -349,6 +414,40 @@ registration. `theme` is `"light"` or `"dark"`; `weightUnit`,
 `WorkoutExerciseDto` below, and seed the defaults applied when adding a new
 exercise or changing an exercise's type in the workout editor.
 
+**`ExerciseSettingsResponse`**
+```json
+{
+  "exerciseId": 7,
+  "exerciseName": "Barbell Bench Press",
+  "exerciseType": "reps",
+  "weightUnit": "kg",
+  "distanceUnit": null,
+  "effortType": null,
+  "showOneRepMax": null
+}
+```
+`exerciseName`/`exerciseType` are read from the exercise for display
+purposes (e.g. the Exercise Preferences list), not stored on the
+override itself. Every settable field is nullable — `null` means "use
+the user's global `UserSettingsDto` value for this field", so a response
+with every field `null` would mean no override (in practice it's never
+returned that way; see the normalize-to-delete behavior under
+[`PUT /settings/exercises/{exerciseId}`](#put-settingsexercisesexerciseid)
+above).
+
+**`ExerciseSettingsRequest`**
+```json
+{
+  "weightUnit": "kg",
+  "distanceUnit": null,
+  "effortType": null,
+  "showOneRepMax": null
+}
+```
+Same shape as `ExerciseSettingsResponse` minus the read-only `exerciseId`/
+`exerciseName`/`exerciseType` fields (the exercise is identified by the
+`{exerciseId}` route segment instead).
+
 **`ExerciseDto`**
 ```json
 { "id": 7, "name": "Barbell Bench Press", "exerciseType": "reps", "userId": null }
@@ -377,6 +476,7 @@ see [Why is exercise type stored on exercises, not workout_exercises or sets?](d
   "weightUnit": "lbs",
   "distanceUnit": null,
   "effortType": "rpe",
+  "showOneRepMax": true,
   "exerciseId": 7,
   "workoutId": "guid",
   "exercise": { /* ExerciseDto */ },
@@ -388,10 +488,14 @@ exercises, which have no weight. `distanceUnit` is `"meters"`,
 `"kilometers"`, or `"miles"`, nullable — only populated for `Distance` and
 `Cardio` exercises. `effortType` is `"rpe"` or `"rir"` and determines the
 range/step validation applied to every set's `effortRating` below (RIR is
-only valid on `Reps` exercises). Which of `weightUnit`/`distanceUnit` must
-be set, and which of each set's fields are allowed, is enforced
-server-side based on the parent exercise's `exerciseType` — see
-`WorkoutService.GetExerciseAndSetValidationErrors`.
+only valid on `Reps` exercises). `showOneRepMax` toggles the estimated
+one-rep-max display for this specific logged exercise instance (`Reps`
+exercises only); unlike the other fields, it's seeded once when the
+exercise is added/changed and then edited directly on this
+`WorkoutExerciseDto`, not re-resolved from settings afterwards. Which of
+`weightUnit`/`distanceUnit` must be set, and which of each set's fields
+are allowed, is enforced server-side based on the parent exercise's
+`exerciseType` — see `WorkoutService.GetExerciseAndSetValidationErrors`.
 
 **`SetDto`**
 ```json

@@ -271,7 +271,12 @@ that is, at three scopes:
   loads or changes, which is how a signed-in user's saved theme preference
   becomes the actually-applied theme on every device/session, replacing
   what used to be a per-browser `DarkModeSwitch` toggle with no
-  persistence. See [Account & settings](#account--settings) below.
+  persistence. `SettingsProvider` also fetches every per-exercise override
+  (`["userExerciseSettings", userId]`, `GET /api/users/me/settings/exercises`)
+  and exposes `allExerciseSettings`, `resolveExerciseDefaults(exerciseId,
+  exerciseType)`, and `saveExerciseSettings` alongside the global
+  settings - see [Exercise preferences](#exercise-preferences) below. See
+  [Account & settings](#account--settings) below.
 - **Page-wide:** `WorkoutContext` in `pages/workout/[workoutId].tsx` - the
   workout being edited is `useState` at the page level (seeded from the
   `["workout", workoutId]` query once it loads) and shared with every
@@ -511,22 +516,91 @@ three panels, each backed by its own component in `components/user/`:
 Preferences tab's `theme` field actually change the app's rendered theme,
 and what seeds the workout editor's defaults below.
 
+### Exercise preferences
+
+A fourth, full-width section below the three-tab `<Tabs>` lets a user
+override their global settings for individual exercises (e.g. always log
+"Deadlift" in `kg` even though their global default is `lbs`).
+
+- **`ExercisePreferencesList.tsx`** renders the user's overrides
+  (`allExerciseSettings` from `useSettings()`) as a paginated HeroUI
+  `<Table>` on desktop and a stacked list of `Card`s on narrower
+  viewports, switching on a `(max-width: 767px)` media query
+  (`useMediaQuery` from `react-responsive`) - HeroUI's `<Table>` has no
+  built-in orientation option, and a horizontal-scrolling table was judged
+  a worse mobile experience than duplicating the row markup into a card
+  layout. Both layouts share the same filter (`filterItemsByName`, by
+  exercise name), `rowsPerPage` (5 on mobile, 10 on desktop), and `page`
+  state, with `pages` derived from the *filtered* list (not the full
+  `allExerciseSettings`) so the page count tracks what's actually
+  displayed; `page` is clamped back into range during render if resizing
+  between the two `rowsPerPage` values would otherwise leave it pointing
+  past the new last page.
+- **`ExercisePreferencesModalForm.tsx`** is the add/edit form, opened in a
+  HeroUI `<Modal>` from a button on the list. Exercise selection is a
+  HeroUI `<Autocomplete>` backed by the shared `useExercises()` hook
+  (rather than reusing `SelectExerciseDrawer`, which is purpose-built for
+  the workout editor's exercise-adding flow) filtered with the same
+  `filterItemsByName` utility used by `SelectExerciseDrawer` itself (see
+  below). Once an exercise is selected, the form renders only the
+  setting fields valid for that exercise's type (e.g. no distance unit
+  for a `Reps` exercise), each as a radio group defaulting to the
+  resolved value (override, or the user's global default if no override
+  exists). A warning `Alert` explains that saving all fields back to
+  their defaults deletes the override rather than storing a no-op row
+  (see [database-design.md](database-design.md#exercise_settings)); the
+  Save button is disabled whenever the form is unchanged from its initial
+  state (`isDirty`) or, in add mode, matches every default already
+  (`isAllDefault`) - a client-side mirror of the same check the backend
+  enforces, so the user gets instant feedback instead of a round-trip
+  `400`.
+- **`filterItemsByName.ts`** (`frontend/utils/`) is a generic
+  `filterItemsByName<T>({ items: T[], filterValue: string, getName: (item:
+  T) => string })` utility extracted from what was originally
+  `filterExercisesByName`
+  (`SelectExerciseDrawer`'s own inline filter) once a near-identical
+  filter was needed in `ExercisePreferencesModalForm` too. It's generic
+  over `getName` rather than a growing union of accepted item types,
+  since the original `Exercise[] | ExerciseSettings[]` approach wouldn't
+  have scaled to future call sites that filter by name on some other
+  shape entirely. It splits both the filter value and each item's name
+  into whitespace-separated parts and matches when every filter-value
+  part is a substring of *some* name part, independent of order - so
+  "inc bench" matches "Bench Press (Incline)".
+- **`hooks/useExercises.ts`** centralizes the `["exercises"]` query
+  (`exercisesQueryKey` + the `useQuery` call) that both
+  `SelectExerciseDrawer` and `ExercisePreferencesModalForm` need, so they
+  share one cache entry instead of each component issuing its own
+  `useQuery` for the same data.
+- `saveExerciseSettings` (from `useSettings()`) is also what powers the
+  workout editor's "Save as default for this exercise" button - see
+  [Workout editor settings defaults](#workout-editor-settings-defaults)
+  below.
+
 ### Workout editor settings defaults
 
 `useSettings()` is also consumed outside the Account page: in
 `pages/workout/[workoutId].tsx`'s `addExercise` and
 `components/workout/ExerciseCard.tsx`'s `changeExercise`, the new/changed
-exercise's `weightUnit`/`distanceUnit`/`effortType` default from the
-user's saved settings (falling back to hardcoded defaults - `lbs`,
-`meters`, `rpe` - if settings haven't loaded yet, which the
-`isSettingsLoading` guard on the page's spinner condition is meant to
-make unreachable in practice). `effortType` is handled differently on
-`changeExercise`: it's deliberately *not* reset to the settings default
-when only the exercise type changes on an already-added exercise, since
-the user may have intentionally picked a different effort type for that
-specific exercise and switching exercise type shouldn't silently discard
-that choice - only a brand-new exercise (`addExercise`) seeds `effortType`
-from settings.
+exercise's `weightUnit`/`distanceUnit`/`effortType`/`showOneRepMax`
+default from `resolveExerciseDefaults(exerciseId, exerciseType)` rather
+than the raw global settings directly - this resolves, per field, a
+three-level precedence of per-exercise override → global `UserSettings` →
+a hardcoded fallback (`lbs`/`meters`/`rpe`/`true`-for-`Reps`) in case
+settings haven't loaded yet (which the `isSettingsLoading` guard on the
+page's spinner condition is meant to make unreachable in practice).
+`effortType` is handled differently on `changeExercise`: it's deliberately
+*not* re-resolved when only the exercise type changes on an already-added
+exercise, since the user may have intentionally picked a different effort
+type for that specific exercise and switching exercise type shouldn't
+silently discard that choice - only a brand-new exercise (`addExercise`)
+seeds `effortType` from the resolved defaults. `ExerciseCard` also exposes
+a "Save as default for this exercise" button that calls
+`saveExerciseSettings` directly with the exercise's current in-editor
+values, letting a user create/update an override without leaving the
+workout they're logging - the same `PUT` endpoint and normalization
+behavior used by the Account page's Exercise Preferences form (see
+[Exercise preferences](#exercise-preferences) above).
 
 ## Types & factories
 

@@ -35,6 +35,7 @@ public class WorkoutServiceTests
         WeightUnit? weightUnit = null,
         DistanceUnit? distanceUnit = null,
         EffortRatingType effortType = EffortRatingType.Rpe,
+        bool showOneRepMax = true,
         SetDto? set = null) =>
         new(
             Id: null,
@@ -50,6 +51,7 @@ public class WorkoutServiceTests
                     WeightUnit: weightUnit,
                     DistanceUnit: distanceUnit,
                     EffortType: effortType,
+                    ShowOneRepMax: showOneRepMax,
                     ExerciseId: exerciseId,
                     WorkoutId: null,
                     Exercise: null,
@@ -77,6 +79,7 @@ public class WorkoutServiceTests
                     WeightUnit: WeightUnit.Lbs,
                     DistanceUnit: null,
                     EffortType: EffortRatingType.Rpe,
+                    ShowOneRepMax: true,
                     ExerciseId: exercise.Id,
                     WorkoutId: null,
                     Exercise: null,
@@ -115,6 +118,7 @@ public class WorkoutServiceTests
                     WeightUnit: WeightUnit.Lbs,
                     DistanceUnit: null,
                     EffortType: EffortRatingType.Rir,
+                    ShowOneRepMax: true,
                     ExerciseId: exercise.Id,
                     WorkoutId: null,
                     Exercise: null,
@@ -312,7 +316,7 @@ public class WorkoutServiceTests
         var created = await service.CreateWorkout(
             new WorkoutDto(null, "Push Day", userId, new DateOnly(2026, 1, 1), null,
             [
-                new WorkoutExerciseDto(null, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, exercise.Id, null, null,
+                new WorkoutExerciseDto(null, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, true, exercise.Id, null, null,
                     [new SetDto(Id: null, Weight: 100, Reps: 10, EffortRating: null, ExerciseId: 0)])
             ]),
             userId);
@@ -350,7 +354,7 @@ public class WorkoutServiceTests
         var created = await service.CreateWorkout(
             new WorkoutDto(null, "Push Day", userId, new DateOnly(2026, 1, 1), null,
             [
-                new WorkoutExerciseDto(null, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, exercise.Id, null, null,
+                new WorkoutExerciseDto(null, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, true, exercise.Id, null, null,
                     [new SetDto(Id: null, Weight: 100, Reps: 10, EffortRating: null, ExerciseId: 0)])
             ]),
             userId);
@@ -391,7 +395,7 @@ public class WorkoutServiceTests
         var created = await service.CreateWorkout(
             new WorkoutDto(null, "Push Day", userId, new DateOnly(2026, 1, 1), null,
             [
-                new WorkoutExerciseDto(null, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, exercise.Id, null, null,
+                new WorkoutExerciseDto(null, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, true, exercise.Id, null, null,
                 [
                     new SetDto(Id: null, Weight: 100, Reps: 10, EffortRating: null, ExerciseId: 0),
                     new SetDto(Id: null, Weight: 110, Reps: 8, EffortRating: null, ExerciseId: 0)
@@ -405,7 +409,7 @@ public class WorkoutServiceTests
 
         var updateDto = new WorkoutDto(created.Id, "Push Day", userId, new DateOnly(2026, 1, 1), null,
         [
-            new WorkoutExerciseDto(createdExercise.Id, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, exercise.Id, null, null,
+            new WorkoutExerciseDto(createdExercise.Id, null, WeightUnit.Lbs, null, EffortRatingType.Rpe, true, exercise.Id, null, null,
                 [new SetDto(Id: keptSetId, Weight: 100, Reps: 10, EffortRating: null, ExerciseId: 0)])
         ]);
         await service.UpdateWorkout(created.Id, updateDto, userId);
@@ -809,7 +813,7 @@ public class WorkoutServiceTests
 
         var dto = BuildWorkoutDto(userId, nonexistentExerciseId, weightUnit: WeightUnit.Lbs);
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         var errorKey = Assert.Single(ex.Errors.Keys);
@@ -826,7 +830,7 @@ public class WorkoutServiceTests
 
         var dto = BuildWorkoutDto(userId, exercise.Id, weightUnit: null, distanceUnit: null);
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -843,7 +847,7 @@ public class WorkoutServiceTests
 
         var dto = BuildWorkoutDto(userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers);
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -859,10 +863,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 50, Reps: null, EffortRating: 8, ExerciseId: 0, DurationSeconds: 60));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -878,10 +882,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: null, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 5, DurationSeconds: 1200));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -900,7 +904,7 @@ public class WorkoutServiceTests
             userId, exercise.Id, weightUnit: WeightUnit.Lbs,
             set: new SetDto(Id: null, Weight: 135, Reps: 5, EffortRating: 8, ExerciseId: 0, DurationSeconds: 30));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         var errorKey = Assert.Single(ex.Errors.Keys);
@@ -918,10 +922,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 50, Reps: 5, EffortRating: 8, ExerciseId: 0, DurationSeconds: 60));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -937,10 +941,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, distanceUnit: DistanceUnit.Kilometers,
+            userId, exercise.Id, distanceUnit: DistanceUnit.Kilometers, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 10, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 5, DurationSeconds: 1200));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -956,15 +960,15 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, effortType: EffortRatingType.Rir,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, effortType: EffortRatingType.Rir, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 50, Reps: null, EffortRating: 2, ExerciseId: 0, DurationSeconds: 60));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
-            $"Set 1 of exercise '{exercise.Name}' is of type 'Time' and should not have an RIR effort rating or target effort values specified.",
-            ex.Errors["Exercises[0].Sets[0]"]);
+            $"Exercise '{exercise.Name}' is of type 'Time' and should not use an RIR effort rating.",
+            ex.Errors["Exercises[0]"]);
     }
 
     [Fact]
@@ -975,15 +979,15 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, distanceUnit: DistanceUnit.Kilometers, effortType: EffortRatingType.Rir,
+            userId, exercise.Id, distanceUnit: DistanceUnit.Kilometers, effortType: EffortRatingType.Rir, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: null, Reps: null, EffortRating: 2, ExerciseId: 0, Distance: 5, DurationSeconds: 1200));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
-            $"Set 1 of exercise '{exercise.Name}' is of type 'Cardio' and should not have an RIR effort rating or target effort values specified.",
-            ex.Errors["Exercises[0].Sets[0]"]);
+            $"Exercise '{exercise.Name}' is of type 'Cardio' and should not use an RIR effort rating.",
+            ex.Errors["Exercises[0]"]);
     }
 
     [Fact]
@@ -994,7 +998,7 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, showOneRepMax: false,
             set: new SetDto(
                 Id: null, Weight: 50, Reps: null, EffortRating: 8, ExerciseId: 0,
                 DurationSeconds: 60, TargetSecondsMin: 45, TargetSecondsMax: 90));
@@ -1014,7 +1018,7 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, distanceUnit: DistanceUnit.Kilometers,
+            userId, exercise.Id, distanceUnit: DistanceUnit.Kilometers, showOneRepMax: false,
             set: new SetDto(
                 Id: null, Weight: null, Reps: null, EffortRating: 8, ExerciseId: 0,
                 Distance: 5.2, DurationSeconds: 1500));
@@ -1035,10 +1039,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: null,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: null, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 50, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 100));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -1054,10 +1058,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: null, distanceUnit: DistanceUnit.Meters,
+            userId, exercise.Id, weightUnit: null, distanceUnit: DistanceUnit.Meters, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: null, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 100));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -1073,10 +1077,10 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Meters,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Meters, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 50, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 100, DurationSeconds: 60));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
@@ -1093,15 +1097,15 @@ public class WorkoutServiceTests
 
         var dto = BuildWorkoutDto(
             userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Meters,
-            effortType: EffortRatingType.Rir,
+            effortType: EffortRatingType.Rir, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: 50, Reps: null, EffortRating: 2, ExerciseId: 0, Distance: 100));
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Contains(
-            $"Set 1 of exercise '{exercise.Name}' is of type 'Distance' and should not have an RIR effort rating or target effort values specified.",
-            ex.Errors["Exercises[0].Sets[0]"]);
+            $"Exercise '{exercise.Name}' is of type 'Distance' and should not use an RIR effort rating.",
+            ex.Errors["Exercises[0]"]);
     }
 
     [Fact]
@@ -1112,7 +1116,7 @@ public class WorkoutServiceTests
         const string userId = "user-1";
 
         var dto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Meters,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Meters, showOneRepMax: false,
             set: new SetDto(
                 Id: null, Weight: 45, Reps: null, EffortRating: 8, ExerciseId: 0,
                 Distance: 100, TargetDistanceMin: 50, TargetDistanceMax: 150));
@@ -1147,6 +1151,7 @@ public class WorkoutServiceTests
                     WeightUnit: WeightUnit.Lbs,
                     DistanceUnit: DistanceUnit.Kilometers,
                     EffortType: EffortRatingType.Rpe,
+                    ShowOneRepMax: true,
                     ExerciseId: repsExercise.Id,
                     WorkoutId: null,
                     Exercise: null,
@@ -1157,13 +1162,14 @@ public class WorkoutServiceTests
                     WeightUnit: WeightUnit.Lbs,
                     DistanceUnit: null,
                     EffortType: EffortRatingType.Rpe,
+                    ShowOneRepMax: false,
                     ExerciseId: cardioExercise.Id,
                     WorkoutId: null,
                     Exercise: null,
                     Sets: [new SetDto(Id: null, Weight: null, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 5, DurationSeconds: 1200)])
             ]);
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Equal(2, ex.Errors.Count);
@@ -1190,6 +1196,7 @@ public class WorkoutServiceTests
                 {
                     ExerciseId = exercise.Id,
                     DistanceUnit = DistanceUnit.Kilometers,
+                    ShowOneRepMax = false,
                     Sets = new List<Set> { new Set { Distance = 5, DurationSeconds = 1200 } }
                 }
             }
@@ -1199,11 +1206,11 @@ public class WorkoutServiceTests
 
         // Introduce an invalid weight unit on this Cardio exercise when updating.
         var updateDto = BuildWorkoutDto(
-            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers,
+            userId, exercise.Id, weightUnit: WeightUnit.Lbs, distanceUnit: DistanceUnit.Kilometers, showOneRepMax: false,
             set: new SetDto(Id: null, Weight: null, Reps: null, EffortRating: 8, ExerciseId: 0, Distance: 5, DurationSeconds: 1200));
         updateDto = updateDto with { Id = workout.Id };
 
-        var ex = await Assert.ThrowsAsync<WorkoutValidationException>(
+        var ex = await Assert.ThrowsAsync<FieldValidationException>(
             () => service.UpdateWorkout(workout.Id, updateDto, userId));
 
         Assert.Contains(

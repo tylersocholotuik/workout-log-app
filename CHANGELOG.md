@@ -16,6 +16,53 @@ change behind it.
 
 ## [Unreleased]
 
+### Added
+
+- Added a per-exercise settings feature: a new `exercise_settings` table (composite PK
+  `exercise_id`/`user_id`, cascade-deleted with either) lets a user override their global
+  weight unit, distance unit, effort rating type, or show-one-rep-max setting for one specific
+  exercise. Exposed via `GET /api/users/me/settings/exercises`,
+  `GET /api/users/me/settings/exercises/{exerciseId}`, `PUT /api/users/me/settings/exercises/{exerciseId}`,
+  and `DELETE /api/users/me/settings/exercises/{exerciseId}`. Any submitted field matching the
+  user's current global default is normalized to `null` before saving; if this reduces an
+  existing override to all-`null` fields, the row is deleted instead (`PUT` returns `204`), and
+  creating a brand-new override that normalizes to all-`null` is rejected with a `400` instead of
+  silently doing nothing.
+- Added `ExerciseCompatibilityValidator`, a shared static validator enforcing which settings
+  fields are meaningful for which exercise type (e.g. no distance unit on a `Reps` exercise, no
+  weight unit on `Cardio`), now used by both `WorkoutService` and the new
+  `ExerciseSettingsService` so the two can't drift apart on what's considered valid.
+- Added an **Exercise Preferences** list to the account page, below the existing Profile/
+  Preferences/Security tabs, for adding, editing, and deleting per-exercise overrides. It's a
+  paginated, searchable table on desktop and a stacked card list on mobile (new
+  `ExercisePreferencesList.tsx`, renamed/rebuilt from the original desktop-only
+  `ExercisePreferencesTable.tsx`), since HeroUI's `<Table>` has no orientation option and a
+  horizontal-scrolling table was judged a worse mobile experience than a card layout. Add/edit
+  overrides via a modal form (`ExercisePreferencesModalForm.tsx`) that only shows the fields
+  valid for the selected exercise's type, and disables Save when the form is unchanged or (in
+  add mode) already matches every default.
+- Added a persisted `workout_exercises.show_one_rep_max` column and a "Save as default for this
+  exercise" button in the workout editor's `ExerciseCard`, which calls the same
+  settings-override endpoint used by the Exercise Preferences form to save the exercise's
+  current in-editor settings as its default, without leaving the workout. Resolving an
+  exercise's defaults (on add, or on changing its type) now follows a three-level precedence:
+  per-exercise override → global user settings → hardcoded fallback, via the new
+  `SettingsProvider.resolveExerciseDefaults`.
+- Added `utils/filterItemsByName.ts`, a generic name-filtering utility (matches every
+  whitespace-separated word in the filter value against the item's name, order-independent)
+  extracted from `SelectExerciseDrawer`'s previously-inline filter so it can be shared with the
+  new Exercise Preferences form instead of duplicating the logic a second time. Generic over a
+  `getName` extractor rather than a union of accepted item shapes, so future call sites aren't
+  blocked on adding another type to the union.
+- Added `hooks/useExercises.ts`, centralizing the exercises list query (`exercisesQueryKey` +
+  `useQuery`) so `SelectExerciseDrawer` and the new Exercise Preferences form share one cache
+  entry instead of each issuing their own query for the same data.
+
+### Changed
+
+- Changed `SelectExerciseDrawer` to use the new shared `useExercises()` hook and
+  `filterItemsByName` utility instead of its own inline query and filter logic.
+
 ## [1.12.0] - 2026-11-15
 
 ### Added

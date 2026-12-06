@@ -1,57 +1,78 @@
-import {User, UserSettings, PatchUser} from '@/types';
-import {throwApiError} from './apiErrors';
-import {apiFetch, API_URL} from './client';
+import {User, UserSettings, PatchUser, ExerciseSettings} from '@/types';
+import {apiRequest, API_URL} from './client';
 
-export const fetchCurrentUser = async (): Promise<User | null> => {
-    const res = await apiFetch(`${API_URL}/api/users/me`, {method: 'GET'});
+export const fetchCurrentUser = (): Promise<User | null> =>
+    apiRequest(
+        `${API_URL}/api/users/me`,
+        'Failed to fetch current user',
+        { nullStatuses: [401] }
+    );
 
-    if (res.ok) {
-        return await res.json();
-    } else if (res.status === 401) {
-        return null;
-    } else {
-        return await throwApiError(res, 'Failed to fetch current user');
-    }
-};
+export const getUserSettings = (): Promise<UserSettings> => 
+    apiRequest(
+        `${API_URL}/api/users/me/settings`,
+        'Failed to fetch user settings'
+    );
 
-export const getUserSettings = async (): Promise<UserSettings | null> => {
-    const res = await apiFetch(`${API_URL}/api/users/me/settings`, {method: 'GET'});
-    
-    if (!res.ok) {
-        await throwApiError(res, 'Failed to fetch user settings');
-    }
-    
-    return await res.json();
-};
+export const getUserExerciseSettings = (): Promise<ExerciseSettings[]> =>
+    apiRequest(
+        `${API_URL}/api/users/me/settings/exercises`,
+        'Failed to fetch user exercise settings'
+    );
 
-export const updateUserInfo = async (userInfo: PatchUser): Promise<User> => {
-    const res = await apiFetch(`${API_URL}/api/users/me`, {
-        method: 'PATCH',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(userInfo),
-    });
+// Returns null when the user has no override for this exercise yet
+export const getUserExerciseSettingsByExerciseId = (exerciseId: number): Promise<ExerciseSettings | null> =>
+  apiRequest(
+        `${API_URL}/api/users/me/settings/exercises/${exerciseId}`,
+        `Failed to fetch user exercise settings for exercise ID ${exerciseId}`
+    );
 
-    if (!res.ok) {
-        await throwApiError(res, 'Failed to update user info');
-    }
+export const updateUserInfo = (userInfo: PatchUser): Promise<User> =>
+    apiRequest(
+        `${API_URL}/api/users/me`,
+        'Failed to update user info',
+        {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(userInfo),
+        }
+    );
 
-    return await res.json();
-};
+export const updateUserSettings = (settings: Partial<UserSettings>): Promise<UserSettings> =>
+    apiRequest(
+        `${API_URL}/api/users/me/settings`,
+        'Failed to update user settings',
+        {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(settings),
+        }
+    );
 
-export const updateUserSettings = async (settings: Partial<UserSettings>): Promise<UserSettings> => {
-    const res = await apiFetch(`${API_URL}/api/users/me/settings`, {
-        method: 'PATCH',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(settings),
-    });
+// Returns null if the override was deleted (i.e., the user set all settings to their default values)
+export const upsertUserExerciseSettings = (exerciseId: number, settings: Partial<ExerciseSettings>): Promise<ExerciseSettings | null> =>
+    apiRequest(
+        `${API_URL}/api/users/me/settings/exercises/${exerciseId}`,
+        `Failed to upsert user exercise settings for exercise ID ${exerciseId}`,
+        {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(settings),
+            nullStatuses: [204],
+        }
+    );
 
-    if (!res.ok) {
-        await throwApiError(res, 'Failed to update user settings');
-    }
-    
-    return await res.json();
-};
+export const deleteUserExerciseSettings = (exerciseId: number): Promise<void> =>
+    apiRequest(
+        `${API_URL}/api/users/me/settings/exercises/${exerciseId}`,
+        `Failed to delete user exercise settings for exercise ID ${exerciseId}`,
+        {
+            method: 'DELETE',
+        }
+    );
