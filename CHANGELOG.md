@@ -16,6 +16,21 @@ change behind it.
 
 ## [Unreleased]
 
+### Changed
+
+- Added a centralized `GlobalExceptionHandler` (`IExceptionHandler`) that maps exceptions to HTTP
+  responses and logs them in one place, replacing the repetitive per-controller try/catch blocks
+  that previously translated exceptions to status codes.
+- Consolidated `ActiveWorkoutExistsException` and `DuplicateWorkoutException` into a single new
+  `ConflictException` (maps to `409 Conflict`).
+- Standardized `InvalidOperationException` handling to `400 Bad Request` across the API (it was
+  previously inconsistent: `400` in some controllers, `409` in others for the same exception
+  type).
+- Added a computed `UserId` property (backed by `ControllerExtensions.GetUserId()`) to
+  `AuthController`, `ExerciseController`, and `WorkoutController`, matching the existing pattern
+  in `UserController`, instead of each action calling `this.GetUserId()` individually.
+- Converted all Controller and Service constructors to C# 12 primary constructors.
+
 ## [1.13.0] - 2026-12-06
 
 ### Added

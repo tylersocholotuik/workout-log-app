@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using WorkoutLogAPI.Data;
 using WorkoutLogAPI.DTOs.Users;
 using WorkoutLogAPI.Enums;
@@ -14,8 +13,8 @@ public class ExerciseSettingsServiceTests
     private static (WorkoutDbContext context, ExerciseSettingsService service) CreateSut()
     {
         var context = InMemoryDbContextFactory.Create();
-        var userSettingsService = new UserSettingsService(context, NullLogger<UserSettingsService>.Instance);
-        var service = new ExerciseSettingsService(context, userSettingsService, NullLogger<ExerciseSettingsService>.Instance);
+        var userSettingsService = new UserSettingsService(context);
+        var service = new ExerciseSettingsService(context, userSettingsService);
         return (context, service);
     }
 

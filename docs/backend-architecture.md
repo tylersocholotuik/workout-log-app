@@ -30,6 +30,7 @@ WorkoutLogAPI/
 ├── Data/            # WorkoutDbContext + seed data + enum value converters
 ├── Migrations/      # EF Core migrations
 ├── Exceptions/      # Custom domain exceptions (business-rule violations)
+├── Middleware/      # GlobalExceptionHandler (IExceptionHandler)
 ├── Validation/      # Custom [ValidationAttribute]s (weight/reps/distance/duration ranges)
 ├── Constants/       # Shared string/config constants (AppConstants)
 ├── Enums/           # Shared enums (e.g. WeightUnit, ExerciseType)
@@ -40,23 +41,29 @@ WorkoutLogAPI/
 ### Layering: Controller → Service → DbContext
 
 - **Controllers** (`Controllers/`) handle HTTP concerns only: reading the
-  authenticated user ID off the JWT claims (`ControllerExtensions.GetUserId`),
-  mapping entities to DTOs, translating exceptions to status codes, and
-  logging. They never query `WorkoutDbContext` directly.
+  authenticated user ID off the JWT claims via a computed `UserId` property
+  (backed by `ControllerExtensions.GetUserId`), mapping entities to DTOs, and
+  returning the right success status code. They contain no try/catch —
+  exceptions propagate up to the global exception handler (see
+  [Global exception handling](#global-exception-handling) below) — and no
+  logging, since the handler is the single place that logs an exception on
+  its way out of the API. They never query `WorkoutDbContext` directly.
 - **Services** (`Services/`) hold all business logic and are the only layer
   that talks to `WorkoutDbContext`. They're registered as scoped DI services
   and take the DbContext (and other services) via constructor injection.
   They **throw exceptions** rather than returning result objects/error
   codes — `KeyNotFoundException` for "not found", `InvalidOperationException`
-  (or a custom subclass in `Exceptions/`, e.g. `DuplicateWorkoutException`,
-  `ActiveWorkoutExistsException`) for business-rule violations, and
-  `UnauthorizedAccessException` for ownership violations. Custom exceptions
-  derive from the standard type they most resemble (rather than
-  implementing a new hierarchy) so they can still be caught generically
-  where that's sufficient, while letting controllers catch the specific
-  subclass first when they need to return a distinct error message per
-  case. Controllers catch these types and map each to the appropriate HTTP
-  status.
+  (or the custom `ConflictException` subclass in `Exceptions/`) for
+  business-rule violations, and `UnauthorizedAccessException` for ownership
+  violations. Custom exceptions derive from the standard type they most
+  resemble (rather than implementing a new hierarchy) so they can still be
+  caught generically where that's sufficient. `try`/`catch` blocks inside a
+  service are narrowed to wrap only the actual DB/IO call they protect, and
+  only exist where the service needs to translate or swallow the exception
+  (e.g. a best-effort confirmation email send that shouldn't fail the whole
+  request); a bare DB call with nothing to translate or swallow is left
+  uncaught and allowed to propagate to the global handler, which logs it
+  once.
 - **DTOs** (`DTOs/`) are C# `record`s, one subfolder per feature area
   (`Auth`, `Users`, `Exercises`, `Workouts`, `Admin`, `Email`). Each response
   DTO exposes a static `FromX(entity)` factory method that maps from the EF
@@ -84,9 +91,10 @@ WorkoutLogAPI/
   other (the exercise's type, its weight/distance units, and every set).
 
 This keeps controllers small and consistent; every action follows the same
-shape: get the user ID from claims → call one service method → map to a
-DTO → return, wrapped in a try/catch that turns known exceptions into
-4xx responses and anything else into a logged `500`.
+shape: get the user ID from the `UserId` property → call one service method
+→ map to a DTO → return — with no try/catch at all, since
+`GlobalExceptionHandler` turns known exceptions into 4xx responses and
+anything else into a logged `500`.
 
 ## Request pipeline (`Program.cs`)
 
@@ -99,16 +107,21 @@ Middleware/config is registered in this order:
    and idempotently seeds test users/stock exercises on every startup,
    including in integration tests (see
    [`DatabaseExtensions`](../backend/WorkoutLogAPI/WorkoutLogAPI/Extensions/DatabaseExtensions.cs)).
-4. **No `UseHttpsRedirection()`** — Render terminates TLS at the edge and
+4. **`UseExceptionHandler()`** — routes any exception that propagates out of
+   a later middleware or controller action to `GlobalExceptionHandler` (see
+   [Global exception handling](#global-exception-handling) below).
+   Registered early, right after seeding, so it covers exceptions thrown by
+   every middleware that follows it too, not just controller actions.
+5. **No `UseHttpsRedirection()`** — Render terminates TLS at the edge and
    forwards plain HTTP, so redirecting to HTTPS inside the app would create
    an infinite redirect loop.
-5. **CORS** (`AllowFrontend` policy) — restricts to configured origins,
+6. **CORS** (`AllowFrontend` policy) — restricts to configured origins,
    allows credentials (cookies).
-6. **CSRF middleware** (inline `app.Use(...)`) — rejects any non-GET/HEAD/
+7. **CSRF middleware** (inline `app.Use(...)`) — rejects any non-GET/HEAD/
    OPTIONS request that's missing the `X-Requested-With` header. See
    [CSRF protection](#csrf-protection).
-7. **`UseAuthentication()` / `UseAuthorization()`**.
-8. **`/healthz/live` and `/healthz/ready`** — Minimal API health check
+8. **`UseAuthentication()` / `UseAuthorization()`**.
+9. **`/healthz/live` and `/healthz/ready`** — Minimal API health check
    endpoints (via `Microsoft.Extensions.Diagnostics.HealthChecks`) mapped
    outside `MapControllers()` and before auth, so Render's health checks
    can hit them without a token. `/healthz/live` runs no checks, so it's
@@ -117,7 +130,51 @@ Middleware/config is registered in this order:
    Postgres connectivity. Render polls `/healthz/live` to gate traffic to
    new instances; the Playwright E2E setup polls `/healthz/ready` before
    running against staging.
-9. **`MapControllers()`**.
+10. **`MapControllers()`**.
+
+## Global exception handling
+
+[`GlobalExceptionHandler`](../backend/WorkoutLogAPI/WorkoutLogAPI/Middleware/GlobalExceptionHandler.cs)
+(an `IExceptionHandler`, registered via `AddExceptionHandler<T>()` +
+`AddProblemDetails()` in `Program.cs`) is the single place that maps an
+exception to an HTTP response and logs it, so Controllers and Services don't
+duplicate that work or risk logging the same exception twice on its way up.
+It maps exception types to status codes via a `switch` expression (order
+matters — `ConflictException` is matched before the generic
+`InvalidOperationException` arm it derives from):
+
+| Exception type | Status |
+| --- | --- |
+| `FieldValidationException` | `400` (as a `ValidationProblemDetails` with per-field errors, via `ToModelState()`) |
+| `KeyNotFoundException` | `404` |
+| `UnauthorizedAccessException` | `403` |
+| `ConflictException` | `409` |
+| `ArgumentException` | `400` |
+| `InvalidOperationException` | `400` |
+| anything else | `500` (generic message, not `exception.Message`) |
+
+The response body is `{ title }` (or `{ title, errors }` for
+`FieldValidationException`) — matching the shape the frontend's
+`extractErrorMessage` already expects. `500`s are logged with `LogError`;
+everything else with `LogWarning`. Because this is the only logging site for
+exceptions that propagate out of a Service, Service methods don't wrap a
+DB/IO call in `try`/`catch` just to log it — a `try`/`catch` only appears in
+a Service where it needs to translate the exception into a different type
+(e.g. mapping `KeyNotFoundException` to a generic "invalid credentials"
+message in `AuthService.AuthenticateUserAsync`, to avoid revealing whether
+an email is registered) or deliberately swallow it (e.g. a best-effort
+confirmation email that shouldn't fail the whole request if it can't be
+sent — those catches keep their own `logger.LogError` call, since the
+exception never reaches the handler).
+
+`ConflictException` (`Exceptions/ConflictException.cs`) is the single type
+used for all "already exists"/"already in progress" business-rule
+violations (duplicate email, duplicate workout title/date, an in-progress
+workout already existing, an already-finished workout). It replaced two
+narrower exception types that previously existed only so controllers could
+customize the error message per catch block; since the message always came
+from the string passed into the constructor at the throw site, not the
+type itself, one type is sufficient.
 
 ## Authentication
 
@@ -265,7 +322,7 @@ cookie as first-party — avoiding Safari/WebKit's blocking of third-party
   exercise/set edits via repeated `PUT` calls as the user works out, and
   calls `PATCH /{id}/finish` once done. `WorkoutService.CreateWorkout`
   rejects creating a new workout while the user already has one
-  in-progress (`ActiveWorkoutExistsException`), and
+  in-progress (`ConflictException`), and
   `GET /api/workouts/active` lets the frontend resume an in-progress
   workout after navigating away and back. See
   [database-design.md](database-design.md#table-reference) for the column

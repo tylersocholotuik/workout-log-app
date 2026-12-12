@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using WorkoutLogAPI.Data;
 using WorkoutLogAPI.Extensions;
+using WorkoutLogAPI.Middleware;
 using WorkoutLogAPI.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -21,6 +22,10 @@ builder.Services.AddDbContext<WorkoutDbContext>(options =>
 // Add health checks
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<WorkoutDbContext>(tags: new[] { "ready" });
+
+// Centralized exception handling: maps thrown exceptions to HTTP status codes/bodies
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
 
 // Add Services
 builder.Services.AddScoped<JwtService>();
@@ -150,6 +155,10 @@ if (app.Environment.IsDevelopment())
 // Postgres database (see WorkoutLogAPI.Tests/Integration), so this runs there too -
 // exercising the real migrations against a real Postgres instance, same as production.
 await app.SeedDatabaseAsync();
+
+// Must be registered before other middleware so it can catch exceptions thrown
+// anywhere later in the pipeline (CORS, CSRF, auth, controller actions, etc.).
+app.UseExceptionHandler();
 
 // Note: no app.UseHttpsRedirection() here. Render (and most PaaS hosts) terminate TLS
 // at their edge/load balancer and forward requests to the container over plain HTTP,

@@ -8,21 +8,12 @@ using WorkoutLogAPI.Models;
 
 namespace WorkoutLogAPI.Services;
 
-public class JwtService
+public class JwtService(
+    IConfiguration configuration,
+    WorkoutDbContext context,
+    UserService userService,
+    IWebHostEnvironment environment)
 {
-    private readonly IConfiguration _configuration;
-    private readonly WorkoutDbContext _context;
-    private readonly UserService _userService;
-    private readonly IWebHostEnvironment _environment;
-
-    public JwtService(IConfiguration configuration, WorkoutDbContext context, UserService userService, IWebHostEnvironment environment)
-    {
-        _configuration = configuration;
-        _context = context;
-        _userService = userService;
-        _environment = environment;
-    }
-
     public string GenerateToken(User user)
     {
         var claims = BuildClaims(
@@ -97,7 +88,7 @@ public class JwtService
         var remaining = expiresAt - DateTime.UtcNow;
         
         // Default refresh threshold to 30 minutes if the configuration value is missing or invalid
-        if (!double.TryParse(_configuration["Jwt:RefreshThresholdInMinutes"], out var thresholdMinutes))
+        if (!double.TryParse(configuration["Jwt:RefreshThresholdInMinutes"], out var thresholdMinutes))
         {
             thresholdMinutes = 30;
         }
@@ -107,14 +98,14 @@ public class JwtService
 
     private string CreateToken(IEnumerable<Claim> claims)
     {
-        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:SecretKey"]!));
+        var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuration["Jwt:SecretKey"]!));
         var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
         
-        var tokenExpirationInMinutes = GetTokenExpirationInMinutes(_configuration);
+        var tokenExpirationInMinutes = GetTokenExpirationInMinutes(configuration);
 
         var token = new JwtSecurityToken(
-            issuer: _configuration["Jwt:Issuer"],
-            audience: _configuration["Jwt:Audience"],
+            issuer: configuration["Jwt:Issuer"],
+            audience: configuration["Jwt:Audience"],
             claims: claims,
             expires: DateTime.UtcNow.AddMinutes(tokenExpirationInMinutes),
             signingCredentials: credentials
@@ -128,9 +119,9 @@ public class JwtService
     // Program.cs all stay in sync instead of duplicating these settings.
     public CookieOptions BuildAuthCookieOptions()
     {
-        var tokenExpirationInMinutes = GetTokenExpirationInMinutes(_configuration);
+        var tokenExpirationInMinutes = GetTokenExpirationInMinutes(configuration);
         
-        var isDevelopment = _environment.IsDevelopment();
+        var isDevelopment = environment.IsDevelopment();
 
         return new CookieOptions
         {
@@ -182,24 +173,24 @@ public class JwtService
 
         // Purge naturally expired revoked tokens to keep the table size manageable
         // Ideally, this should be a scheduled job, but Render doesn't support cron jobs.
-        await _context.RevokedTokens
+        await context.RevokedTokens
             .Where(rt => rt.ExpiresAt < DateTime.UtcNow)
             .ExecuteDeleteAsync();
 
-        var alreadyRevoked = await _context.RevokedTokens.AnyAsync(rt => rt.Jti == jti);
+        var alreadyRevoked = await context.RevokedTokens.AnyAsync(rt => rt.Jti == jti);
         if (alreadyRevoked)
         {
             return true;
         }
 
-        _context.RevokedTokens.Add(new RevokedToken
+        context.RevokedTokens.Add(new RevokedToken
         {
             Jti = jti,
             ExpiresAt = jwtToken.ValidTo,
             RevokedAt = DateTime.UtcNow
         });
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
         return true;
     }
 
@@ -210,7 +201,7 @@ public class JwtService
             return false;
         }
 
-        return await _context.RevokedTokens.AnyAsync(rt => rt.Jti == jti);
+        return await context.RevokedTokens.AnyAsync(rt => rt.Jti == jti);
     }
     
     public async Task<bool> HasPasswordChangedSinceTokenIssuedAsync(ClaimsPrincipal principal)
@@ -227,7 +218,7 @@ public class JwtService
         User? user;
         try
         {
-            user = await _userService.GetUserByIdAsync(userId);    
+            user = await userService.GetUserByIdAsync(userId);    
         }
         catch (KeyNotFoundException)
         {

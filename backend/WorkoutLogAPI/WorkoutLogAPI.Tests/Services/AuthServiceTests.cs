@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using WorkoutLogAPI.Data;
 using WorkoutLogAPI.DTOs.Email;
+using WorkoutLogAPI.Exceptions;
 using WorkoutLogAPI.Models;
 using WorkoutLogAPI.Services;
 using WorkoutLogAPI.Tests.TestHelpers;
@@ -67,13 +68,13 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task CreateUserAsync_WithExistingEmail_ThrowsInvalidOperationException()
+    public async Task CreateUserAsync_WithExistingEmail_ThrowsConflictException()
     {
         var (_, authService, context) = CreateSut();
         context.Users.Add(new User { Id = "1", Email = "existing@example.com", FirstName = "A", LastName = "B", PasswordHash = "hash" });
         await context.SaveChangesAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => authService.CreateUserAsync("existing@example.com", "Jane", "Doe", null, "Password123!"));
     }
 
