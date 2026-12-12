@@ -1,6 +1,7 @@
 using WorkoutLogAPI.Data;
 using WorkoutLogAPI.DTOs.Exercises;
 using WorkoutLogAPI.Enums;
+using WorkoutLogAPI.Exceptions;
 using WorkoutLogAPI.Models;
 using WorkoutLogAPI.Services;
 using WorkoutLogAPI.Tests.TestHelpers;
@@ -49,19 +50,19 @@ public class ExerciseServiceTests
     [Theory]
     [InlineData("Deadlift", "deadlift")] // different casing
     [InlineData("Deadlift", "Deadlift")] // exact match
-    public async Task CreateUserExercise_WhenNameAlreadyExistsForUser_ThrowsInvalidOperationException(
+    public async Task CreateUserExercise_WhenNameAlreadyExistsForUser_ThrowsConflictException(
         string existingName, string newName)
     {
         var (context, service) = CreateSut();
         context.Exercises.Add(new Exercise { Name = existingName, UserId = "user-1" });
         await context.SaveChangesAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => service.CreateUserExercise("user-1", new ExerciseDto(null, newName, ExerciseType.Reps, null)));
     }
 
     [Fact]
-    public async Task CreateUserExercise_WhenSystemExerciseWithSameNameExists_ThrowsInvalidOperationException()
+    public async Task CreateUserExercise_WhenSystemExerciseWithSameNameExists_ThrowsConflictException()
     {
         // System exercises (UserId == null) are shared across all users, so a
         // user shouldn't be able to create a duplicate of one under their own name either.
@@ -69,7 +70,7 @@ public class ExerciseServiceTests
         context.Exercises.Add(new Exercise { Name = "Squat", UserId = null });
         await context.SaveChangesAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => service.CreateUserExercise("user-1", new ExerciseDto(null, "Squat", ExerciseType.Reps, null)));
     }
 

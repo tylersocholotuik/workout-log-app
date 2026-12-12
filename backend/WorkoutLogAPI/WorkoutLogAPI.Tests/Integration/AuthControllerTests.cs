@@ -44,14 +44,14 @@ public class AuthControllerTests(PostgresContainerFixture postgres) : Integratio
     }
 
     [Fact]
-    public async Task Register_WithDuplicateEmail_ReturnsBadRequest()
+    public async Task Register_WithDuplicateEmail_ReturnsConflict()
     {
         var request = ValidRegisterRequest("duplicate@example.com");
         await Client.PostAsJsonWithCsrfAsync("/api/auth/register", request);
 
         var response = await Client.PostAsJsonWithCsrfAsync("/api/auth/register", request);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     [Fact]

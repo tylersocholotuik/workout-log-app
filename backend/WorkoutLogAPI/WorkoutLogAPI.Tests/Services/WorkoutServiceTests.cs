@@ -136,7 +136,7 @@ public class WorkoutServiceTests
     }
 
     [Fact]
-    public async Task CreateWorkout_WithDuplicateTitleAndDate_ThrowsDuplicateWorkoutException()
+    public async Task CreateWorkout_WithDuplicateTitleAndDate_ThrowsConflictException()
     {
         var (context, service) = CreateSut();
         const string userId = "user-1";
@@ -161,14 +161,14 @@ public class WorkoutServiceTests
             Notes: null,
             Exercises: null);
         
-        var ex = await Assert.ThrowsAsync<DuplicateWorkoutException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => service.CreateWorkout(duplicateDto, userId));
 
         Assert.Equal("A workout with this title and date already exists.", ex.Message);
     }
 
     [Fact]
-    public async Task CreateWorkout_WhenUserHasAnUnfinishedWorkout_ThrowsActiveWorkoutExistsException()
+    public async Task CreateWorkout_WhenUserHasAnUnfinishedWorkout_ThrowsConflictException()
     {
         var (context, service) = CreateSut();
         const string userId = "user-1";
@@ -191,7 +191,7 @@ public class WorkoutServiceTests
             Notes: null,
             Exercises: null);
 
-        var ex = await Assert.ThrowsAsync<ActiveWorkoutExistsException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => service.CreateWorkout(dto, userId));
 
         Assert.Equal(
@@ -428,7 +428,7 @@ public class WorkoutServiceTests
     }
     
     [Fact]
-    public async Task UpdateWorkout_WithDuplicateTitleAndDate_ThrowsDuplicateWorkoutException()
+    public async Task UpdateWorkout_WithDuplicateTitleAndDate_ThrowsConflictException()
     {
         var (context, service) = CreateSut();
         const string userId = "user-1";
@@ -460,7 +460,7 @@ public class WorkoutServiceTests
             Notes: null,
             Exercises: null);
 
-        var ex = await Assert.ThrowsAsync<DuplicateWorkoutException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => service.UpdateWorkout(workoutToUpdate.Id, updateDto, userId));
 
         Assert.Equal("A workout with this title and date already exists.", ex.Message);
@@ -583,7 +583,7 @@ public class WorkoutServiceTests
     }
 
     [Fact]
-    public async Task FinishWorkout_WhenAlreadyFinished_ThrowsInvalidOperationException()
+    public async Task FinishWorkout_WhenAlreadyFinished_ThrowsConflictException()
     {
         var (context, service) = CreateSut();
         const string userId = "user-1";
@@ -598,13 +598,10 @@ public class WorkoutServiceTests
         context.Workouts.Add(workout);
         await context.SaveChangesAsync();
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+        var ex = await Assert.ThrowsAsync<ConflictException>(
             () => service.FinishWorkout(workout.Id, userId));
 
         Assert.Equal("This workout has already been finished.", ex.Message);
-        // The exception should be the base type here rather than one of the
-        // Create-specific subclasses, since this isn't a workout-creation conflict.
-        Assert.IsType<InvalidOperationException>(ex);
     }
 
     [Fact]

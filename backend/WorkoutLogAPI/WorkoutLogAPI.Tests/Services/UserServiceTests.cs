@@ -4,6 +4,7 @@ using Moq;
 using WorkoutLogAPI.Data;
 using WorkoutLogAPI.DTOs.Email;
 using WorkoutLogAPI.DTOs.Users;
+using WorkoutLogAPI.Exceptions;
 using WorkoutLogAPI.Models;
 using WorkoutLogAPI.Services;
 using WorkoutLogAPI.Tests.TestHelpers;
@@ -203,14 +204,14 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task UpdateUserAsync_WithEmailAlreadyTakenByAnotherUser_ThrowsInvalidOperationException()
+    public async Task UpdateUserAsync_WithEmailAlreadyTakenByAnotherUser_ThrowsConflictException()
     {
         var (context, _, service) = CreateSut();
         context.Users.Add(SampleUser("1", "mine@example.com"));
         context.Users.Add(SampleUser("2", "taken@example.com"));
         await context.SaveChangesAsync();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<ConflictException>(
             () => service.UpdateUserAsync("1", new PatchUserDto("taken@example.com", null, null, null)));
     }
 
