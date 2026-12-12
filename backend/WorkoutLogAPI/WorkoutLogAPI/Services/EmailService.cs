@@ -6,48 +6,31 @@ using WorkoutLogAPI.Constants;
 
 namespace WorkoutLogAPI.Services;
 
-public class EmailService
+public class EmailService(ILogger<EmailService> logger, IConfiguration configuration)
 {
-    private readonly ILogger<EmailService> _logger;
-    private readonly IConfiguration _configuration;
-
-    public EmailService(ILogger<EmailService> logger, IConfiguration configuration)
-    {
-        _logger = logger;
-        _configuration = configuration;
-    }
-
     private static readonly HttpClient Client = new HttpClient();
-    
+
     public async Task SendPasswordResetEmailAsync(string email, string toName, string resetToken, int expirationMinutes)
     {
-        try
-        {
-            var baseUrl = _configuration.GetValue<string>("Frontend:BaseUrl");
-            var resetUrl = $"{baseUrl}/reset-password?token={resetToken}";
-            var subject = AppConstants.EmailSubjects.PasswordReset;
-            var body = $"""
-                        <p>Hi {toName},</p>
-                        <p>We received a request to reset the password for your Workout Log account. Click the button below to choose a new one:</p>
-                        <p>
-                            <a href="{resetUrl}" style="display:inline-block;padding:10px 20px;background-color:#0d6efd;color:#ffffff;text-decoration:none;border-radius:4px;">
-                                Reset Password
-                            </a>
-                        </p>
-                        <p>This link will expire in {expirationMinutes} minutes and can only be used once.</p>
-                        <p>If you didn't request a password reset, you can safely ignore this email &mdash; your password will not be changed.</p>
-                        """;
-            
-            await SendEmailAsync([new EmailAddress(email, toName)], subject, body);
-            _logger.LogInformation("Password reset email sent to {Email}", email);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error sending password reset email to {Email}: {Message}", email, ex.Message);
-            throw;
-        }
+        var baseUrl = configuration.GetValue<string>("Frontend:BaseUrl");
+        var resetUrl = $"{baseUrl}/reset-password?token={resetToken}";
+        var subject = AppConstants.EmailSubjects.PasswordReset;
+        var body = $"""
+                    <p>Hi {toName},</p>
+                    <p>We received a request to reset the password for your Workout Log account. Click the button below to choose a new one:</p>
+                    <p>
+                        <a href="{resetUrl}" style="display:inline-block;padding:10px 20px;background-color:#0d6efd;color:#ffffff;text-decoration:none;border-radius:4px;">
+                            Reset Password
+                        </a>
+                    </p>
+                    <p>This link will expire in {expirationMinutes} minutes and can only be used once.</p>
+                    <p>If you didn't request a password reset, you can safely ignore this email &mdash; your password will not be changed.</p>
+                    """;
+
+        await SendEmailAsync([new EmailAddress(email, toName)], subject, body);
+        logger.LogInformation("Password reset email sent to {Email}", email);
     }
-    
+
     public async Task SendPasswordResetConfirmationEmailAsync(string email, string toName)
     {
         const string subject = AppConstants.EmailSubjects.PasswordResetConfirmation;
@@ -57,7 +40,7 @@ public class EmailService
                     """;
         
         await SendEmailAsync([new EmailAddress(email, toName)], subject, body);
-        _logger.LogInformation("Password reset confirmation email sent to {Email}", email);
+        logger.LogInformation("Password reset confirmation email sent to {Email}", email);
     }
     
     public async Task SendPasswordChangeConfirmationEmailAsync(string email, string toName)
@@ -72,7 +55,7 @@ public class EmailService
                     """;
         
         await SendEmailAsync([new EmailAddress(email, toName)], subject, body);
-        _logger.LogInformation("Password change confirmation email sent to {Email}", email);
+        logger.LogInformation("Password change confirmation email sent to {Email}", email);
     }
     
     // Sends an email to the original address so an attacker cannot change the email without the original owner knowing.
@@ -87,7 +70,7 @@ public class EmailService
                     </p>
                     """;
         await SendEmailAsync([new EmailAddress(originalEmail, toName)], subject, body);
-        _logger.LogInformation("Email change confirmation sent to {Email}", originalEmail);
+        logger.LogInformation("Email change confirmation sent to {Email}", originalEmail);
     }
 
     /// <summary>
@@ -132,46 +115,36 @@ public class EmailService
             throw new ArgumentException("At least one recipient is required.", nameof(recipients));
         }
 
-        try
+        var fromName = configuration.GetValue<string>("Smtp:FromName", "Workout Log");
+        var fromAddress = configuration.GetValue<string>("Smtp:FromEmail");
+        var useSmtp = configuration.GetValue("Smtp:EnableSmtp", false);
+
+        if (string.IsNullOrEmpty(fromAddress))
         {
-            var fromName = _configuration.GetValue<string>("Smtp:FromName", "Workout Log");
-            var fromAddress = _configuration.GetValue<string>("Smtp:FromEmail");
-            var useSmtp = _configuration.GetValue("Smtp:EnableSmtp", false);
-
-            if (string.IsNullOrEmpty(fromAddress))
-            {
-                _logger.LogError("Sender email address configuration is missing.");
-                throw new InvalidOperationException("Sender email address configuration is missing.");
-            }
-
-            var recipientEmails = string.Join(", ", recipients.Select(r => r.Email));
-            
-            if (useSmtp)
-            {
-                await SendViaSmtpAsync(recipients, fromName, fromAddress, subject, body, recipientEmails);
-            }
-            else
-            {
-                await SendViaBrevoApiAsync(recipients, fromName, fromAddress, subject, body, recipientEmails);
-            }
+            throw new InvalidOperationException("Sender email address configuration is missing.");
         }
-        catch (Exception e)
+
+        var recipientEmails = string.Join(", ", recipients.Select(r => r.Email));
+
+        if (useSmtp)
         {
-            _logger.LogError(e, "An error occurred while trying to send email: {Message}", e.Message);
-            throw;
+            await SendViaSmtpAsync(recipients, fromName, fromAddress, subject, body, recipientEmails);
+        }
+        else
+        {
+            await SendViaBrevoApiAsync(recipients, fromName, fromAddress, subject, body, recipientEmails);
         }
     }
 
     private async Task SendViaSmtpAsync(List<EmailAddress> recipientList, string fromName, string fromAddress, string subject, string body, string recipientEmails)
     {
-        var smtpHost = _configuration.GetValue<string>("Smtp:Host");
-        var smtpPort = _configuration.GetValue<int>("Smtp:Port", 587);
-        var smtpUsername = _configuration.GetValue<string>("Smtp:Username");
-        var smtpPassword = _configuration.GetValue<string>("Smtp:Password");
+        var smtpHost = configuration.GetValue<string>("Smtp:Host");
+        var smtpPort = configuration.GetValue<int>("Smtp:Port", 587);
+        var smtpUsername = configuration.GetValue<string>("Smtp:Username");
+        var smtpPassword = configuration.GetValue<string>("Smtp:Password");
 
         if (string.IsNullOrEmpty(smtpHost) || string.IsNullOrEmpty(smtpUsername) || string.IsNullOrEmpty(smtpPassword))
         {
-            _logger.LogError("SMTP configuration is missing or incomplete.");
             throw new InvalidOperationException("SMTP configuration is missing or incomplete.");
         }
 
@@ -197,18 +170,17 @@ public class EmailService
         await client.AuthenticateAsync(smtpUsername, smtpPassword);
         await client.SendAsync(message);
 
-        _logger.LogInformation("Email sent successfully to {To} with subject '{Subject}' via SMTP", recipientEmails, subject);
+        logger.LogInformation("Email sent successfully to {To} with subject '{Subject}' via SMTP", recipientEmails, subject);
 
         await client.DisconnectAsync(true);
     }
 
     private async Task SendViaBrevoApiAsync(List<EmailAddress> recipientList, string fromName, string fromAddress, string subject, string body, string recipientEmails)
     {
-        var brevoApiKey = _configuration.GetValue<string>("Brevo:ApiKey");
+        var brevoApiKey = configuration.GetValue<string>("Brevo:ApiKey");
 
         if (string.IsNullOrEmpty(brevoApiKey))
         {
-            _logger.LogError("Brevo API key is missing.");
             throw new InvalidOperationException("Brevo API key is missing.");
         }
 
@@ -222,7 +194,7 @@ public class EmailService
             HtmlContent: body
         );
 
-        var baseUrl = _configuration.GetValue<string>("Brevo:BaseUrl", "https://api.brevo.com/v3/smtp/email");
+        var baseUrl = configuration.GetValue<string>("Brevo:BaseUrl", "https://api.brevo.com/v3/smtp/email");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl)
         {
@@ -239,10 +211,9 @@ public class EmailService
         if (!response.IsSuccessStatusCode)
         {
             var errorContent = await response.Content.ReadAsStringAsync();
-            _logger.LogError("Failed to send email via Brevo API. Status Code: {StatusCode}, Response: {Response}", response.StatusCode, errorContent);
             throw new InvalidOperationException($"Failed to send email via Brevo API. Status Code: {response.StatusCode}, Response: {errorContent}");
         }
 
-        _logger.LogInformation("Email sent successfully to {To} with subject '{Subject}' via Brevo API", recipientEmails, subject);
+        logger.LogInformation("Email sent successfully to {To} with subject '{Subject}' via Brevo API", recipientEmails, subject);
     }
 }

@@ -1,28 +1,22 @@
 using Microsoft.EntityFrameworkCore;
 using WorkoutLogAPI.Data;
 using WorkoutLogAPI.DTOs.Exercises;
+using WorkoutLogAPI.Exceptions;
 using WorkoutLogAPI.Models;
 using WorkoutLogAPI.Enums;
 
 namespace WorkoutLogAPI.Services;
 
-public class ExerciseService
+public class ExerciseService(WorkoutDbContext context)
 {
-    private readonly WorkoutDbContext _context;
-
-    public ExerciseService(WorkoutDbContext context)
-    {
-        _context = context;
-    }
-
     public async Task<Exercise> GetExerciseById(int id, string userId)
     {
         // Fetch the exercise by ID, ensuring it belongs to the user or is a system exercise (UserId is null)
-        var exercise = await _context.Exercises.Where(e =>
+        var exercise = await context.Exercises.Where(e =>
                 e.Id == id &&
                 (e.UserId == userId || e.UserId == null))
             .FirstOrDefaultAsync();
-        
+
         if (exercise == null)
         {
             throw new KeyNotFoundException($"Exercise with ID {id} not found.");
@@ -35,7 +29,7 @@ public class ExerciseService
     {
         // Fetch exercises that belong to the user or are system exercises (UserId is null)
         // Filter out deleted exercises and order by name
-        return await _context.Exercises
+        return await context.Exercises
             .Where(e => (e.UserId == userId || e.UserId == null) && !e.Deleted)
             .OrderBy(e => e.Name)
             .ToListAsync();
@@ -47,15 +41,15 @@ public class ExerciseService
         {
             throw new ArgumentException("Exercise name cannot be empty.");
         }
-        
+
         // Check if an exercise with the same name already exists for the user or is a system exercise
-        var exerciseExists = await _context.Exercises.Where(e =>
+        var exerciseExists = await context.Exercises.Where(e =>
             e.Name.ToLower() == exerciseDto.Name.ToLower() && (e.UserId == userId || e.UserId == null)
         ).AnyAsync();
 
         if (exerciseExists)
         {
-            throw new InvalidOperationException("An exercise with this name already exists.");
+            throw new ConflictException("An exercise with this name already exists.");
         }
 
         var newExercise = new Exercise
@@ -65,8 +59,8 @@ public class ExerciseService
             ExerciseType = exerciseDto.ExerciseType
         };
 
-        _context.Exercises.Add(newExercise);
-        await _context.SaveChangesAsync();
-        return  await GetExerciseById(newExercise.Id, userId);
+        context.Exercises.Add(newExercise);
+        await context.SaveChangesAsync();
+        return await GetExerciseById(newExercise.Id, userId);
     }
 }

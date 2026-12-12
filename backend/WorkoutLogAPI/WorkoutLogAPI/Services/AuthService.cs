@@ -1,38 +1,27 @@
 using WorkoutLogAPI.Models;
 using WorkoutLogAPI.Data;
-using WorkoutLogAPI.DTOs.Email;
+using WorkoutLogAPI.Exceptions;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
-using WorkoutLogAPI.Constants;
 
 namespace WorkoutLogAPI.Services;
 
-public class AuthService
+public class AuthService(
+    IConfiguration configuration,
+    ILogger<AuthService> logger,
+    WorkoutDbContext context,
+    EmailService emailService,
+    UserService userService)
 {
-    private readonly IConfiguration _configuration;
-    private readonly ILogger<AuthService> _logger;
-    private readonly WorkoutDbContext _context;
-    private readonly EmailService _emailService;
-    private readonly UserService _userService;
-    
-    public AuthService(IConfiguration configuration, ILogger<AuthService> logger, WorkoutDbContext context, EmailService emailService, UserService userService)
-    {
-        _configuration = configuration;
-        _logger = logger;
-        _context = context;
-        _emailService = emailService;
-        _userService = userService;
-    }
-
     public async Task<User> CreateUserAsync(string email, string firstName, string lastName, string? displayName, string password)
     {
-        var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var existingUser = await context.Users.FirstOrDefaultAsync(u => u.Email == email);
 
         if (existingUser != null)
         {
-            throw new InvalidOperationException("A user with this email already exists");
+            throw new ConflictException("A user with this email already exists");
         }
 
         var passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
@@ -57,9 +46,10 @@ public class AuthService
             UserId = user.Id
         };
 
-        _context.Users.Add(user);
-        _context.UserSettings.Add(userSettings);
-        await _context.SaveChangesAsync();
+        context.Users.Add(user);
+        context.UserSettings.Add(userSettings);
+
+        await context.SaveChangesAsync();
 
         return user;
     }
@@ -69,16 +59,18 @@ public class AuthService
         User user;
         try
         {
-            user = await _userService.GetUserByEmailAsync(email);
+            user = await userService.GetUserByEmailAsync(email);
         }
         catch (KeyNotFoundException)
         {
+            // Deliberately reuse the same generic message as a wrong password below, so the
+            // response doesn't reveal whether the email is registered (prevents account enumeration).
             throw new InvalidOperationException("Invalid email or password");
         }
         
         if (user.IsLocked)
         {
-            _logger.LogWarning("User account is locked: {Email}", email);
+            logger.LogWarning("Login attempt for locked account: {Email}", email);
             throw new InvalidOperationException("Your account is locked due to multiple failed login attempts. Please reset your password or contact support.");
         }
         
@@ -89,16 +81,18 @@ public class AuthService
             if (user.FailedLoginAttempts >= 5)
             {
                 user.IsLocked = true;
-                _logger.LogWarning("Account locked due to too many failed login attempts: {Email}", user.Email);
+                logger.LogWarning("Account locked due to too many failed login attempts: {Email}", user.Email);
             }
-            await _context.SaveChangesAsync();
+
+            await context.SaveChangesAsync();
 
             throw new InvalidOperationException("Invalid email or password");
         }
 
         user.FailedLoginAttempts = 0;
         user.LastLoginAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
+
+        await context.SaveChangesAsync();
 
         return user;
     }
@@ -108,89 +102,83 @@ public class AuthService
         User user;
         try
         {
-            user = await _userService.GetUserByEmailAsync(email);
+            user = await userService.GetUserByEmailAsync(email);
         }
         catch (KeyNotFoundException)
         {
             // Don't throw an error message here to avoid revealing whether the email is registered or not.
-            _logger.LogInformation("Password reset requested for an unregistered email");
+            logger.LogInformation("Password reset requested for an unregistered email");
             return;
         }
 
-        try
-        {
-            var userFullName = $"{user.FirstName} {user.LastName}";
-            
-            // Remove all existing password reset tokens for this user to ensure only one valid token exists at a time
-            var existingTokens = await _context.PasswordResetTokens
-                .Where(t => t.UserId == user.Id)
-                .ToListAsync();
+        var userFullName = $"{user.FirstName} {user.LastName}";
 
-            if (existingTokens.Count > 0)
-            {
-                _context.PasswordResetTokens.RemoveRange(existingTokens);
-            }
-            
-            // Generate a secure random token
-            var resetToken = GenerateSecureToken();
-            
-            // Hash the token before storing it in the database
-            var resetTokenHash = HashToken(resetToken);
-            
-            // Get the token expiration time from configuration (default to 15 minutes if not set)
-            var expirationMinutes = _configuration.GetValue("PasswordReset:TokenExpirationInMinutes", 15);
-            
-            var passwordResetToken = new PasswordResetToken
-            {
-                UserId = user.Id,
-                TokenHash = resetTokenHash,
-                ExpiresAt = DateTime.UtcNow.AddMinutes(expirationMinutes)
-            };
-            
-            _context.PasswordResetTokens.Add(passwordResetToken);
-            await _context.SaveChangesAsync();
-            
-            // Send the password reset email
-            await _emailService.SendPasswordResetEmailAsync(email, userFullName, resetToken, expirationMinutes);
-        }
-        catch (Exception ex)
+        // Remove all existing password reset tokens for this user to ensure only one valid token exists at a time
+        var existingTokens = await context.PasswordResetTokens
+            .Where(t => t.UserId == user.Id)
+            .ToListAsync();
+
+        if (existingTokens.Count > 0)
         {
-            _logger.LogError(ex, "Error generating or sending password reset token for {Email}: {Message}", email, ex.Message);
-            throw;
+            context.PasswordResetTokens.RemoveRange(existingTokens);
         }
+
+        // Generate a secure random token
+        var resetToken = GenerateSecureToken();
+
+        // Hash the token before storing it in the database
+        var resetTokenHash = HashToken(resetToken);
+
+        // Get the token expiration time from configuration (default to 15 minutes if not set)
+        var expirationMinutes = configuration.GetValue("PasswordReset:TokenExpirationInMinutes", 15);
+
+        var passwordResetToken = new PasswordResetToken
+        {
+            UserId = user.Id,
+            TokenHash = resetTokenHash,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(expirationMinutes)
+        };
+
+        context.PasswordResetTokens.Add(passwordResetToken);
+
+        await context.SaveChangesAsync();
+
+        // Send the password reset email (EmailService logs its own failures and rethrows)
+        await emailService.SendPasswordResetEmailAsync(email, userFullName, resetToken, expirationMinutes);
     }
 
     public async Task ResetPasswordAsync(string newPassword, string token)
     {
         var tokenHash = HashToken(token);
         
-        var passwordResetToken = await _context.PasswordResetTokens
+        var passwordResetToken = await context.PasswordResetTokens
             .FirstOrDefaultAsync(t => t.TokenHash == tokenHash && t.ExpiresAt > DateTime.UtcNow);
 
         if (passwordResetToken == null)
         {
-            _logger.LogWarning("Password reset token {Token} not found", token);
             throw new InvalidOperationException("Invalid or expired password reset token.");
         }
         
         var passwordHash = BCrypt.Net.BCrypt.HashPassword(newPassword);
         
-        await _userService.UpdatePasswordAsync(passwordResetToken.UserId, passwordHash);
+        await userService.UpdatePasswordAsync(passwordResetToken.UserId, passwordHash);
         
         // Remove the used token from the database
-        _context.PasswordResetTokens.Remove(passwordResetToken);
-        await _context.SaveChangesAsync();
-        
+        context.PasswordResetTokens.Remove(passwordResetToken);
+
+        await context.SaveChangesAsync();
+
+        // Send a best-effort confirmation email about the password change - don't throw if it
+        // fails, so a delivery problem doesn't fail the password reset itself.
         try 
         {
-            var user = await _userService.GetUserByIdAsync(passwordResetToken.UserId);
+            var user = await userService.GetUserByIdAsync(passwordResetToken.UserId);
             var userFullName = $"{user.FirstName} {user.LastName}";
-            await _emailService.SendPasswordResetConfirmationEmailAsync(user.Email, userFullName);
+            await emailService.SendPasswordResetConfirmationEmailAsync(user.Email, userFullName);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error sending password reset confirmation email for user ID {UserId}: {Message}", passwordResetToken.UserId, ex.Message);
-            // Don't throw an error here to avoid failing the password reset process due to email issues
+            logger.LogError(ex, "Error sending password reset confirmation email for user ID {UserId}: {Message}", passwordResetToken.UserId, ex.Message);
         }
     }
     

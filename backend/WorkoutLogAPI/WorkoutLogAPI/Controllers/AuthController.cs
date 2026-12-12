@@ -1,184 +1,101 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WorkoutLogAPI.Constants;
-using WorkoutLogAPI.Data;
 using WorkoutLogAPI.DTOs.Auth;
 using WorkoutLogAPI.DTOs.Users;
 using WorkoutLogAPI.Extensions;
+using WorkoutLogAPI.Models;
 using WorkoutLogAPI.Services;
 
 namespace WorkoutLogAPI.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class AuthController : ControllerBase
+public class AuthController(
+    JwtService jwtService,
+    AuthService authService,
+    UserService userService) : ControllerBase
 {
-    private readonly WorkoutDbContext _context;
-    private readonly JwtService _jwtService;
-    private readonly AuthService _authService;
-    private readonly UserService _userService;
-    private readonly ILogger<AuthController> _logger;
-
-    public AuthController(
-        WorkoutDbContext context, 
-        JwtService jwtService, 
-        AuthService authService, 
-        UserService userService, 
-        ILogger<AuthController> logger)
-    {
-        _context = context;
-        _jwtService = jwtService;
-        _authService = authService;
-        _userService = userService;
-        _logger = logger;
-    }
+    private string UserId => this.GetUserId();
 
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
     {
-        try
-        {
-            var user = await _authService.CreateUserAsync(
-                request.Email, request.FirstName, request.LastName, request.DisplayName, request.Password);
+        var user = await authService.CreateUserAsync(
+            request.Email, request.FirstName, request.LastName, request.DisplayName, request.Password);
 
-            _logger.LogInformation("User registered successfully: {Email}", user.Email);
-            
-            var token = _jwtService.GenerateToken(user);
+        var token = jwtService.GenerateToken(user);
 
-            Response.Cookies.Append(AppConstants.Auth.TokenCookieName, token, _jwtService.BuildAuthCookieOptions());
+        Response.Cookies.Append(AppConstants.Auth.TokenCookieName, token, jwtService.BuildAuthCookieOptions());
 
-            return Ok(new AuthResponse(UserDto.FromUser(user)));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogWarning(ex, "Registration failed: {Message}", ex.Message);
-            return BadRequest(new { error = ex.Message });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error during user registration");
-            return StatusCode(500, new { error = "An error occurred during registration" });
-        }
+        return Ok(new AuthResponse(UserDto.FromUser(user)));
     }
 
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
+        User user;
         try
         {
-            var user = await _authService.AuthenticateUserAsync(request.Email, request.Password);
-
-            _logger.LogInformation("User logged in successfully: {Email}", user.Email);
-            
-            var token = _jwtService.GenerateToken(user);
-
-            Response.Cookies.Append(AppConstants.Auth.TokenCookieName, token, _jwtService.BuildAuthCookieOptions());
-
-            return Ok(new AuthResponse(UserDto.FromUser(user)));
+            user = await authService.AuthenticateUserAsync(request.Email, request.Password);
         }
         catch (InvalidOperationException ex)
         {
-            _logger.LogWarning(ex, "Login failed: {Message}", ex.Message);
+            // Login failures (wrong credentials, locked account) are 401 Unauthorized rather
+            // than the 400 Bad Request the global handler maps InvalidOperationException to
+            // elsewhere - kept as a local catch since it's a deliberate, endpoint-specific
+            // exception to the generic mapping, not something the handler can express.
             return Unauthorized(new { error = ex.Message });
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error during user login");
-            return StatusCode(500, new { error = "An error occurred during login" });
-        }
+
+        var token = jwtService.GenerateToken(user);
+
+        Response.Cookies.Append(AppConstants.Auth.TokenCookieName, token, jwtService.BuildAuthCookieOptions());
+
+        return Ok(new AuthResponse(UserDto.FromUser(user)));
     }
 
     [Authorize]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
-        try
+        string? token = Request.Cookies[AppConstants.Auth.TokenCookieName];
+
+        if (string.IsNullOrEmpty(token))
         {
-            string? token = Request.Cookies[AppConstants.Auth.TokenCookieName];
-
-            if (string.IsNullOrEmpty(token))
-            {
-                return BadRequest(new { error = "No token provided" });
-            }
-
-            var revoked = await _jwtService.RevokeTokenAsync(token);
-            if (!revoked)
-            {
-                return BadRequest(new { error = "Invalid token" });
-            }
-
-            Response.Cookies.Delete(AppConstants.Auth.TokenCookieName);
-            
-            _logger.LogInformation("User logged out successfully: {UserId}", this.GetUserId());
-
-            return Ok(new { message = "Logged out successfully" });
+            return BadRequest(new { error = "No token provided" });
         }
-        catch (Exception ex)
+
+        var revoked = await jwtService.RevokeTokenAsync(token);
+        if (!revoked)
         {
-            _logger.LogError(ex, "Error during logout");
-            return StatusCode(500, new { error = "An error occurred during logout" });
+            return BadRequest(new { error = "Invalid token" });
         }
+
+        Response.Cookies.Delete(AppConstants.Auth.TokenCookieName);
+
+        return Ok(new { message = "Logged out successfully" });
     }
 
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
-        try
-        {
-            await _authService.GenerateAndSendPasswordResetTokenAsync(request.Email);
-            return Ok(new { message = "Password reset email sent successfully" });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error sending password reset email: {Message}", ex.Message);
-            return StatusCode(500, new { error = "An error occurred while sending the password reset email." });
-        }
+        await authService.GenerateAndSendPasswordResetTokenAsync(request.Email);
+        return Ok(new { message = "Password reset email sent successfully" });
     }
-    
+
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
-        try
-        {
-            await _authService.ResetPasswordAsync(request.NewPassword, request.Token);
-            return Ok(new { message = "Password has been reset successfully" });
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogWarning(ex, "Invalid or expired password reset token: {Message}", ex.Message);
-            return BadRequest(new { error = "Invalid or expired password reset token." });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error resetting password: {Message}", ex.Message);
-            return StatusCode(500, new { error = "An error occurred while resetting the password." });
-        }
+        await authService.ResetPasswordAsync(request.NewPassword, request.Token);
+        return Ok(new { message = "Password has been reset successfully" });
     }
 
     [Authorize]
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
     {
-        try
-        {
-            var userId = this.GetUserId();
-            await _userService.ChangePasswordAsync(userId, request.CurrentPassword, request.NewPassword);
-            return Ok(new { message = "Password changed successfully" });
-        }
-        catch (KeyNotFoundException ex)
-        {
-            _logger.LogWarning(ex, "User not found: {Message}", ex.Message);
-            return NotFound(new { error = "User not found." });
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.LogWarning(ex, "Invalid operation: {Message}", ex.Message);
-            return BadRequest(new { error = ex.Message });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Unexpected error while changing password: {Message}", ex.Message);
-            return StatusCode(500, new { error = "An unexpected error occurred while changing the password." });
-        }
+        await userService.ChangePasswordAsync(UserId, request.CurrentPassword, request.NewPassword);
+        return Ok(new { message = "Password changed successfully" });
     }
 }

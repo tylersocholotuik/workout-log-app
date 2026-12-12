@@ -8,18 +8,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace WorkoutLogAPI.Services;
 
-public class WorkoutService
+public class WorkoutService(WorkoutDbContext context)
 {
-    private readonly WorkoutDbContext _context;
 
-    public WorkoutService(WorkoutDbContext context)
-    {
-        _context = context;
-    }
 
     public async Task<List<Workout>> GetUserWorkouts(string userId)
     {
-        return await _context.Workouts
+        return await context.Workouts
             .Where(w => w.UserId == userId && !w.Deleted)
             .Include(w => w.Exercises.Where(e => !e.Deleted).OrderBy(e => e.Id))
             .ThenInclude(e => e.Sets.Where(s => !s.Deleted).OrderBy(s => s.Id))
@@ -32,7 +27,7 @@ public class WorkoutService
 
     public async Task<Workout> GetWorkoutById(string id, string userId)
     {
-        var workout = await _context.Workouts
+        var workout = await context.Workouts
             .Where(w => w.Id == id && !w.Deleted)
             .Include(w => w.Exercises.Where(e => !e.Deleted).OrderBy(e => e.Id))
             .ThenInclude(e => e.Sets.Where(s => !s.Deleted).OrderBy(s => s.Id))
@@ -56,7 +51,7 @@ public class WorkoutService
     // Fetches the active workout for a user, which is defined as a workout that has not been marked as finished
     public async Task<Workout?> GetActiveWorkout(string userId)
     {
-        return await _context.Workouts
+        return await context.Workouts
             .Where(w => w.UserId == userId && !w.Deleted && w.FinishedAt == null)
             .Include(w => w.Exercises.Where(e => !e.Deleted).OrderBy(e => e.Id))
             .ThenInclude(e => e.Sets.Where(s => !s.Deleted).OrderBy(s => s.Id))
@@ -68,7 +63,7 @@ public class WorkoutService
     // Fetches the history of a specific exercise for a user, including all workouts and sets associated with that exercise.
     public async Task<List<WorkoutExercise>> GetExerciseHistory(int exerciseId, string userId)
     {
-        return await _context.WorkoutExercises
+        return await context.WorkoutExercises
             .Where(we => we.ExerciseId == exerciseId && !we.Deleted && we.Workout.UserId == userId &&
                          !we.Workout.Deleted)
             .Include(we => we.Workout)
@@ -81,15 +76,15 @@ public class WorkoutService
     public async Task<Workout> CreateWorkout(WorkoutDto workoutDto, string userId)
     {
         var hasUnfinishedWorkout =
-            await _context.Workouts.AnyAsync(w => w.UserId == userId && !w.Deleted && w.FinishedAt == null);
+            await context.Workouts.AnyAsync(w => w.UserId == userId && !w.Deleted && w.FinishedAt == null);
 
         if (hasUnfinishedWorkout)
         {
-            throw new ActiveWorkoutExistsException(
+            throw new ConflictException(
                 "You already have an unfinished workout. Please finish it before creating a new one.");
         }
 
-        var workoutExists = await _context.Workouts.Where(w =>
+        var workoutExists = await context.Workouts.Where(w =>
                 w.Title.ToLower() == workoutDto.Title.ToLower() &&
                 w.Date == workoutDto.Date &&
                 w.UserId == userId &&
@@ -98,7 +93,7 @@ public class WorkoutService
 
         if (workoutExists)
         {
-            throw new DuplicateWorkoutException("A workout with this title and date already exists.");
+            throw new ConflictException("A workout with this title and date already exists.");
         }
 
         var errors = await GetExerciseAndSetValidationErrors(workoutDto);
@@ -142,8 +137,8 @@ public class WorkoutService
                     }).ToList() ?? new List<Set>(),
                 }).ToList() ?? new List<WorkoutExercise>(),
         };
-        _context.Workouts.Add(workout);
-        await _context.SaveChangesAsync();
+        context.Workouts.Add(workout);
+        await context.SaveChangesAsync();
         return await GetWorkoutById(workout.Id, userId);
     }
 
@@ -152,7 +147,7 @@ public class WorkoutService
         var workout = await GetWorkoutById(id, userId);
 
         // Check if a workout with the same title and date already exists for this user, excluding the current workout
-        var workoutExists = await _context.Workouts.Where(w =>
+        var workoutExists = await context.Workouts.Where(w =>
                 w.Title.ToLower() == workoutDto.Title.ToLower() &&
                 w.Date == workoutDto.Date &&
                 w.UserId == userId &&
@@ -162,7 +157,7 @@ public class WorkoutService
 
         if (workoutExists)
         {
-            throw new DuplicateWorkoutException("A workout with this title and date already exists.");
+            throw new ConflictException("A workout with this title and date already exists.");
         }
 
         var errors = await GetExerciseAndSetValidationErrors(workoutDto);
@@ -183,10 +178,10 @@ public class WorkoutService
         if (workout.FinishedAt == null)
         {
             // If the workout is unfinished, we hard-delete any exercises/sets that were removed in the update request.
-            PurgeDeletedExercisesAndSets(workout, _context);
+            PurgeDeletedExercisesAndSets(workout, context);
         }
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
 
         // We just soft-deleted some exercises/sets in memory above. EF Core keeps
         // entities it has already loaded, so if we reloaded the workout right now,
@@ -195,7 +190,7 @@ public class WorkoutService
         // tracker forgets everything this request has loaded so far, forcing the
         // reload below to rebuild the workout from scratch using only what's
         // actually in the database.
-        _context.ChangeTracker.Clear();
+        context.ChangeTracker.Clear();
 
         return await GetWorkoutById(workout.Id, userId);
     }
@@ -206,11 +201,11 @@ public class WorkoutService
 
         if (workout.FinishedAt != null)
         {
-            throw new InvalidOperationException("This workout has already been finished.");
+            throw new ConflictException("This workout has already been finished.");
         }
 
         workout.FinishedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
     }
 
     public async Task DeleteWorkout(string id, string userId)
@@ -220,7 +215,7 @@ public class WorkoutService
         if (workout.FinishedAt == null)
         {
             // Unfinished workouts have no history worth preserving, so remove them outright.
-            HardDeleteWorkout(workout, _context);
+            HardDeleteWorkout(workout, context);
         }
         else
         {
@@ -238,14 +233,14 @@ public class WorkoutService
             }
         }
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
     }
 
     // Hard delete a given user's workouts and all associated exercises and sets from the database.
     // Primarily used for cleaning up Playwright test workouts.
     public async Task HardDeleteUserWorkouts(string userId)
     {
-        var workouts = await _context.Workouts
+        var workouts = await context.Workouts
             .Include(w => w.Exercises)
             .ThenInclude(e => e.Sets)
             .Where(w => w.UserId == userId).ToListAsync();
@@ -260,10 +255,10 @@ public class WorkoutService
         var exercises = workouts.SelectMany(w => w.Exercises).ToList();
 
         // Due to foreign key constraints, we need to delete the sets, then workout exercises, then workouts.
-        _context.Sets.RemoveRange(sets);
-        _context.WorkoutExercises.RemoveRange(exercises);
-        _context.Workouts.RemoveRange(workouts);
-        await _context.SaveChangesAsync();
+        context.Sets.RemoveRange(sets);
+        context.WorkoutExercises.RemoveRange(exercises);
+        context.Workouts.RemoveRange(workouts);
+        await context.SaveChangesAsync();
     }
 
     private static void SyncExercises(Workout workout, List<WorkoutExerciseDto>? exerciseDtos)
@@ -413,7 +408,7 @@ public class WorkoutService
         {
             var exerciseIds = workoutDto.Exercises.Select(e => e!.ExerciseId).ToList();
 
-            var exerciseTypes = await _context.Exercises
+            var exerciseTypes = await context.Exercises
                 .Where(e => exerciseIds.Contains(e.Id))
                 .Select(e => new
                 {
