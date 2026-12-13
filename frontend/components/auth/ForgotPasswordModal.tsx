@@ -16,65 +16,52 @@ import {
 
 import { sendPasswordResetEmail } from "@/lib/api/auth";
 
+import { 
+    runValidators,
+    validateEmail
+} from "@/lib/validation/userValidation";
+
+import { useFormErrors } from "@/hooks/useFormErrors";
+
 interface ForgotPasswordModalProps {
     isOpen: boolean,
     onOpenChange: () => void
 }
 
 export default function ForgotPasswordModal({ isOpen, onOpenChange }: ForgotPasswordModalProps) {
-
-    const [email, setEmail] = useState("");
-    const [emailError, setEmailError] = useState("");
     
-    const isValidEmail = (email: string) => {
-        setEmailError("");
-
-        if (email.length === 0) {
-            setEmailError("Email is required.");
-            return false;
-        }
-
-        if (email.length > 255) {
-            setEmailError("Email must be 255 characters or less.");
-            return false;
-        }
-
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (!emailRegex.test(email)) {
-            setEmailError("Invalid email address.");
-            return false;
-        }
-
-        return true;
-    };
+    const [formData, setFormData] = useState({ email: "" });
+    const { errors, setErrors, clearFieldError, clearErrors } = useFormErrors({ email: "" });
 
     const sendPasswordResetEmailMutation = useMutation({
         mutationFn: sendPasswordResetEmail,
         onSuccess: () => {
-            setEmailError("");
-            setEmail("");
             addToast({
-                description: `A password reset link has been sent to ${email}.`,
+                description: `A password reset link has been sent to ${formData.email}.`,
                 color: "success",
             });
-            onOpenChange();
+            onCancel();
         },
         onError: (error) => {
-            setEmailError(error instanceof Error ? error.message : "An unknown error occurred");
+            setErrors({ email: error instanceof Error ? error.message : "An unknown error occurred" });
         },
     });
     
     const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (isValidEmail(email)) {
-            sendPasswordResetEmailMutation.mutate(email);
-        }
+        
+        const validationErrors = runValidators(formData, { email: validateEmail });
+        
+        setErrors({ email: validationErrors.email ?? "" });
+        
+        if (Object.keys(validationErrors).length > 0) return;
+        
+        sendPasswordResetEmailMutation.mutate(formData.email);
     };
     
     const onCancel = () => {
-        setEmailError("");
-        setEmail("");
+        clearErrors();
+        setFormData({ email: "" });
         onOpenChange();
     };
 
@@ -104,15 +91,11 @@ export default function ForgotPasswordModal({ isOpen, onOpenChange }: ForgotPass
                                 isRequired
                                 maxLength={255}
                                 placeholder={"Enter your email address"}
-                                errorMessage={emailError}
-                                validate={() => {
-                                    if (emailError !== "") {
-                                        return emailError;
-                                    }
-                                }}
-                                value={email}
-                                onValueChange={setEmail}
-                                onChange={() => setEmailError("")}
+                                errorMessage={errors.email}
+                                validate={() => errors.email || undefined}
+                                value={formData.email}
+                                onValueChange={(value) => setFormData({ email: value })}
+                                onChange={() => clearFieldError("email")}
                             />
                             </Form>
                             <p className="text-sm">

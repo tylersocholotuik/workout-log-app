@@ -30,6 +30,11 @@ change behind it.
   `AuthController`, `ExerciseController`, and `WorkoutController`, matching the existing pattern
   in `UserController`, instead of each action calling `this.GetUserId()` individually.
 - Converted all Controller and Service constructors to C# 12 primary constructors.
+- Split `login.tsx`'s login/signup tabs into standalone `LoginForm`/
+  `SignupForm` components (plus the inline forgot-password modal's and
+  `reset-password.tsx`'s validation), and extracted a shared
+  `useFormErrors` hook for per-field error state, replacing per-component
+  duplicated error-state boilerplate.
 
 ## [1.13.0] - 2026-12-06
 

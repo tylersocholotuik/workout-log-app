@@ -15,58 +15,31 @@ import {
 
 import {resetPassword} from "@/lib/api/auth";
 
+import {
+    runValidators,
+    validatePassword,
+    validatePasswordsMatch
+} from "@/lib/validation/userValidation";
+
+import { useFormErrors } from "@/hooks/useFormErrors";
+
 import {useRouter} from "next/router";
 
 import Head from "next/head";
 
 export default function ResetPassword() {
-
-    const [newPassword, setNewPassword] = useState("");
-    const [passwordError, setPasswordError] = useState("");
-    const [confirmPassword, setConfirmPassword] = useState("");
-    const [confirmPasswordError, setConfirmPasswordError] = useState("");
+    
+    const [formData, setFormData] = useState({
+        newPassword: "",
+        confirmPassword: ""
+    });
+    
+    const { errors, setErrors, clearFieldError } = useFormErrors({
+        newPassword: "",
+        confirmPassword: ""
+    });
 
     const router = useRouter();
-
-    const isValidForm = (newPassword: string, confirmPassword: string) => {
-        setPasswordError("");
-        setConfirmPasswordError("");
-
-        const errors: Record<string, string>[] = [];
-
-        if (newPassword.length === 0) {
-            errors.push({field: "newPassword", message: "Password is required."});
-        }
-
-        if (newPassword.length < 6) {
-            errors.push({field: "newPassword", message: "Password must be at least 6 characters."});
-        }
-
-        if (newPassword.length > 100) {
-            errors.push({field: "newPassword", message: "Password must be 100 characters or less."});
-        }
-
-        if (confirmPassword.length === 0) {
-            errors.push({field: "confirmPassword", message: "Please confirm your password."});
-        }
-
-        if (newPassword !== confirmPassword) {
-            errors.push({field: "confirmPassword", message: "Passwords do not match."});
-        }
-
-        if (errors.length > 0) {
-            errors.forEach(error => {
-                if (error.field === "newPassword") {
-                    setPasswordError(error.message);
-                } else if (error.field === "confirmPassword") {
-                    setConfirmPasswordError(error.message);
-                }
-            });
-            return false;
-        }
-
-        return true;
-    };
     
     const resetPasswordMutation = useMutation({
         mutationFn: resetPassword,
@@ -82,23 +55,31 @@ export default function ResetPassword() {
 
     const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (isValidForm(newPassword, confirmPassword)) {
-            
-            if (!router.isReady) {
-                return;
-            }
-            
-            if (typeof router.query.token !== "string") {
-                addToast({
-                    title: "Invalid or missing password reset token",
-                    color: "danger"
-                });
-                
-                return;
-            }
-            
-            resetPasswordMutation.mutate({token: router.query.token as string, newPassword});
+        
+        const validationErrors = runValidators(formData, {
+            newPassword: validatePassword,
+            confirmPassword: () => validatePasswordsMatch(formData.newPassword, formData.confirmPassword)
+        });
+        
+        setErrors({
+            newPassword: validationErrors.newPassword ?? "",
+            confirmPassword: validationErrors.confirmPassword ?? ""
+        });
+        
+        if (Object.keys(validationErrors).length > 0 || !router.isReady) {
+            return;
         }
+        
+        if (typeof router.query.token !== "string") {
+            addToast({
+                title: "Invalid or missing password reset token",
+                color: "danger"
+            });
+            
+            return;
+        }
+        
+        resetPasswordMutation.mutate({token: router.query.token as string, newPassword: formData.newPassword});
     };
 
     const onCancel = async () => {
@@ -130,16 +111,13 @@ export default function ResetPassword() {
                                         placeholder="Enter your new password"
                                         type="password"
                                         variant="bordered"
-                                        validate={() => {
-                                            if (passwordError !== "") {
-                                                return passwordError;
-                                            }
-                                        }}
+                                        validate={() => errors.newPassword || undefined}
                                         name="newPassword"
-                                        value={newPassword}
-                                        onValueChange={setNewPassword}
+                                        value={formData.newPassword}
+                                        onValueChange={(s) => setFormData((prev) => ({...prev, newPassword: s}))}
                                         onChange={() => {
-                                            setPasswordError("");
+                                            clearFieldError("newPassword");
+                                            clearFieldError("confirmPassword");
                                         }}
                                     />
                                     <Input
@@ -149,16 +127,12 @@ export default function ResetPassword() {
                                         placeholder="Confirm your new password"
                                         type="password"
                                         variant="bordered"
-                                        validate={() => {
-                                            if (confirmPasswordError !== "") {
-                                                return confirmPasswordError;
-                                            }
-                                        }}
-                                        value={confirmPassword}
-                                        onValueChange={setConfirmPassword}
+                                        validate={() => errors.confirmPassword || undefined}
+                                        value={formData.confirmPassword}
+                                        onValueChange={(s) => setFormData((prev) => ({...prev, confirmPassword: s}))}
                                         onChange={() => {
-                                            setConfirmPasswordError("");
-                                            setPasswordError("");
+                                            clearFieldError("confirmPassword");
+                                            clearFieldError("newPassword");
                                         }}
                                     />
                                 </div>

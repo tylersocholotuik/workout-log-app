@@ -48,7 +48,7 @@ frontend/
 │   ├── account.tsx   # Account page: Profile / Preferences / Security tabs
 │   └── workout/[workoutId].tsx  # Workout editor (dynamic route)
 ├── components/         # UI components, grouped by feature folder
-│   ├── auth/           # AuthProvider, forgot-password modal
+│   ├── auth/           # AuthProvider, LoginForm, SignupForm, forgot-password modal
 │   ├── calculator/     # 1RM calculator form + RPE/RIR table
 │   ├── history/        # Workout history list/card
 │   ├── shared/         # Cross-feature components (generic ConfirmationModal<T>)
@@ -297,9 +297,11 @@ that is, at three scopes:
   also read/written directly by that component's own JSX (the effort type
   radio group, the show-targets switch) - the provider is just a thin
   pass-through, not a second source of truth.
-- **Local:** component-level `useState` for form inputs and per-field
-  validation errors (e.g. `login.tsx` tracks a separate error string per
-  field rather than a single form-level error object).
+- **Local:** component-level `useState` for form inputs, plus the shared
+  `hooks/useFormErrors.ts` hook (a single `errors` object keyed by field
+  name, with `clearFieldError`/`clearErrors` helpers) for per-field
+  validation errors - used by `LoginForm`, `SignupForm`,
+  `ForgotPasswordModal`, `PasswordChangeForm`, and `reset-password.tsx`.
 
 ## Autosave (workout editor)
 
@@ -630,8 +632,9 @@ backend DTOs enforce the source-of-truth rules
 mirrors the same rules for a responsive UX — e.g.
 `SetsTableRow.handleWeightChange` uses a regex plus a numeric check to
 block keystrokes that would produce an invalid weight (not 0–9999, not in
-steps of 0.5) before the value is even committed to state, and `login.tsx`
-does manual required-field/length checks before calling the API.
+steps of 0.5) before the value is even committed to state, and
+`lib/validation/userValidation.ts` mirrors the backend's required-field/
+length/format rules for the auth and account forms (see below).
 `TargetsDrawer` reuses the same reps/distance/duration/effort regexes used
 for each exercise type's set inputs for the matching target fields, plus a
 min-must-not-exceed-max check on blur (clamping the max down to the min
@@ -646,9 +649,10 @@ validation schema (e.g. Zod) down the line.
 `lib/validation/userValidation.ts` follows the same mirrored-rules
 pattern for the Account page's forms: a set of small pure validators
 (email format, name/display-name length, password length/match) plus a
-generic `runValidators(value, validators[])` helper that returns the
-first failing message or `null`, shared by `ProfileForm`,
-`PasswordChangeForm`, and `login.tsx`'s signup form.
+generic `runValidators(values, validators)` helper that validates each
+field and returns only the failing ones, shared by `ProfileForm`,
+`PasswordChangeForm`, `LoginForm`, `SignupForm`, `ForgotPasswordModal`,
+and `reset-password.tsx`.
 
 ## UI/styling conventions
 
