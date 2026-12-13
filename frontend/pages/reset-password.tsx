@@ -66,9 +66,7 @@ export default function ResetPassword() {
             confirmPassword: validationErrors.confirmPassword ?? ""
         });
         
-        if (Object.keys(validationErrors).length > 0) return;
-        
-        if (!router.isReady) {
+        if (Object.keys(validationErrors).length > 0 || !router.isReady) {
             return;
         }
         
