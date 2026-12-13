@@ -19,6 +19,7 @@ import {
     validatePassword,
     validatePasswordsMatch
 } from "@/lib/validation/userValidation";
+import { useFormErrors } from "@/hooks/useFormErrors";
 
 import ConfirmationModal from "@/components/shared/ConfirmationModal";
 
@@ -32,7 +33,7 @@ export default function PasswordChangeForm() {
         confirmNewPassword: ""
     });
 
-    const [errors, setErrors] = useState({
+    const { errors, setErrors, clearFieldError, clearErrors } = useFormErrors({
         currentPassword: "",
         newPassword: "",
         confirmNewPassword: ""
@@ -52,10 +53,6 @@ export default function PasswordChangeForm() {
             confirmPasswordChangeModal.onClose();   
         }
     });
-
-    const clearFieldError = (field: keyof typeof errors) => {
-        setErrors((prev) => ({...prev, [field]: ""}));
-    };
 
     const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
@@ -94,11 +91,7 @@ export default function PasswordChangeForm() {
             newPassword: "",
             confirmNewPassword: ""
         });
-        setErrors({
-            currentPassword: "",
-            newPassword: "",
-            confirmNewPassword: ""
-        });
+        clearErrors();
     };
     
     const isSaveDisabled = useMemo(() => {
